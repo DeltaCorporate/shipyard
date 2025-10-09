@@ -131,87 +131,108 @@ type HealthHistoryItem struct {
 }
 
 func getCurrentHealthChecks(collector *monitoring.Collector, appName string) ([]HealthCheckResult, error) {
-	// This would normally query the database for latest health checks
-	// For now, return sample data
-	
-	results := []HealthCheckResult{
-		{
-			AppName:      "web-app",
-			Endpoint:     "/health",
-			Status:       "healthy",
-			StatusCode:   200,
-			ResponseTime: 45,
-			LastCheck:    time.Now().Add(-30 * time.Second),
-			Uptime:       99.8,
-		},
-		{
-			AppName:      "api-service",
-			Endpoint:     "/health",
-			Status:       "unhealthy",
-			StatusCode:   503,
-			ResponseTime: 2000,
-			ErrorMessage: "Service unavailable",
-			LastCheck:    time.Now().Add(-15 * time.Second),
-			Uptime:       95.2,
-		},
-		{
-			AppName:      "worker",
-			Endpoint:     "/ping",
-			Status:       "healthy",
-			StatusCode:   200,
-			ResponseTime: 12,
-			LastCheck:    time.Now().Add(-45 * time.Second),
-			Uptime:       100.0,
-		},
-	}
+	db := collector.GetDB()
+	var results []HealthCheckResult
 
-	// Filter by app name if specified
 	if appName != "" {
-		var filtered []HealthCheckResult
-		for _, result := range results {
-			if result.AppName == appName {
-				filtered = append(filtered, result)
-			}
+		// Get health summary for specific app
+		summary, err := db.GetHealthSummary(appName, 24*time.Hour)
+		if err != nil {
+			return nil, fmt.Errorf("failed to get health summary for %s: %w", appName, err)
 		}
-		return filtered, nil
+
+		latestCheck, err := db.GetLatestHealthCheck(appName)
+
+		result := HealthCheckResult{
+			AppName:      summary.AppName,
+			Endpoint:     "/health",
+			Status:       "unknown",
+			ResponseTime: int(summary.AvgResponseTime),
+			LastCheck:    summary.LastCheckTime,
+			Uptime:       summary.HealthPercentage,
+		}
+
+		if err == nil {
+			result.Endpoint = latestCheck.Endpoint
+			result.Status = latestCheck.Status
+			if latestCheck.StatusCode != nil {
+				result.StatusCode = *latestCheck.StatusCode
+			}
+			if latestCheck.ResponseTime != nil {
+				result.ResponseTime = *latestCheck.ResponseTime
+			}
+			result.ErrorMessage = latestCheck.ErrorMessage
+			result.LastCheck = latestCheck.CheckedAt
+		}
+
+		results = append(results, result)
+	} else {
+		// Get health summaries for all apps
+		summaries, err := db.GetHealthSummaryForAllApps(24 * time.Hour)
+		if err != nil {
+			return nil, fmt.Errorf("failed to get health summaries: %w", err)
+		}
+
+		for _, summary := range summaries {
+			latestCheck, err := db.GetLatestHealthCheck(summary.AppName)
+
+			result := HealthCheckResult{
+				AppName:      summary.AppName,
+				Endpoint:     "/health",
+				Status:       summary.LastCheckStatus,
+				ResponseTime: int(summary.AvgResponseTime),
+				LastCheck:    summary.LastCheckTime,
+				Uptime:       summary.HealthPercentage,
+			}
+
+			if err == nil {
+				result.Endpoint = latestCheck.Endpoint
+				result.Status = latestCheck.Status
+				if latestCheck.StatusCode != nil {
+					result.StatusCode = *latestCheck.StatusCode
+				}
+				if latestCheck.ResponseTime != nil {
+					result.ResponseTime = *latestCheck.ResponseTime
+				}
+				result.ErrorMessage = latestCheck.ErrorMessage
+				result.LastCheck = latestCheck.CheckedAt
+			}
+
+			results = append(results, result)
+		}
 	}
 
 	return results, nil
 }
 
 func getHealthHistory(collector *monitoring.Collector, appName string, duration time.Duration) ([]HealthHistoryItem, error) {
-	// This would normally query the database for historical health checks
-	// For now, return sample data
-	
-	now := time.Now()
+	db := collector.GetDB()
+
+	// Get health check history from database
+	checks, err := db.GetHealthCheckHistory(appName, duration)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get health check history: %w", err)
+	}
+
 	var history []HealthHistoryItem
-	
-	// Generate sample historical data
-	for i := 0; i < 20; i++ {
-		checkTime := now.Add(-time.Duration(i*5) * time.Minute)
-		if checkTime.Before(now.Add(-duration)) {
-			break
+	for _, check := range checks {
+		item := HealthHistoryItem{
+			AppName:      appName,
+			Endpoint:     check.Endpoint,
+			Status:       check.Status,
+			StatusCode:   0,
+			ResponseTime: 0,
+			CheckedAt:    check.CheckedAt,
 		}
-		
-		status := "healthy"
-		statusCode := 200
-		responseTime := 50 + i*2
-		
-		// Add some failures for demonstration
-		if i%7 == 0 {
-			status = "unhealthy"
-			statusCode = 503
-			responseTime = 2000
+
+		if check.StatusCode != nil {
+			item.StatusCode = *check.StatusCode
 		}
-		
-		history = append(history, HealthHistoryItem{
-			AppName:      "web-app",
-			Endpoint:     "/health",
-			Status:       status,
-			StatusCode:   statusCode,
-			ResponseTime: responseTime,
-			CheckedAt:    checkTime,
-		})
+		if check.ResponseTime != nil {
+			item.ResponseTime = *check.ResponseTime
+		}
+
+		history = append(history, item)
 	}
 
 	return history, nil

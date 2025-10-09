@@ -1,0 +1,4 @@
+app:
+  name: test-app
+  image: nginx:latest
+  port: 80

@@ -540,6 +540,11 @@ func (c *Collector) GetK8sClient() *k8s.Client {
 	return c.k8s
 }
 
+// GetDB returns the database instance (exported method)
+func (c *Collector) GetDB() *database.DB {
+	return c.db
+}
+
 // GetActiveAlertsCount returns the count of active alerts for an app
 func (c *Collector) GetActiveAlertsCount(appID int64) (int, error) {
 	query := `SELECT COUNT(*) FROM alerts WHERE app_id = ? AND status = 'active'`

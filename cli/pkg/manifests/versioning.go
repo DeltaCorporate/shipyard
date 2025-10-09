@@ -26,10 +26,19 @@ type DeploymentVersion struct {
 	ErrorMessage string           `json:"error_message,omitempty"`
 }
 
+// VersionGenerator is a function that generates a version string
+type VersionGenerator func() string
+
+// defaultVersionGenerator generates a version based on Unix timestamp
+func defaultVersionGenerator() string {
+	return fmt.Sprintf("v%d", time.Now().Unix())
+}
+
 // VersionManager handles deployment versioning with SQLite
 type VersionManager struct {
-	appName string
-	db      *database.DB
+	appName          string
+	db               *database.DB
+	versionGenerator VersionGenerator
 }
 
 // NewVersionManager creates a new version manager with SQLite backend
@@ -41,16 +50,17 @@ func NewVersionManager(appName string) *VersionManager {
 	}
 
 	return &VersionManager{
-		appName: appName,
-		db:      db,
+		appName:          appName,
+		db:               db,
+		versionGenerator: defaultVersionGenerator,
 	}
 }
 
 // GenerateVersion creates a new deployment version
 func (vm *VersionManager) GenerateVersion(config *Config) (*DeploymentVersion, error) {
-	// Generate version based on timestamp
+	// Generate version using the version generator
 	now := time.Now()
-	version := fmt.Sprintf("v%d", now.Unix())
+	version := vm.versionGenerator()
 	
 	// Extract image tag from image
 	imageTag := extractImageTag(config.App.Image)
@@ -466,6 +476,20 @@ func extractImageTag(image string) string {
 		return parts[len(parts)-1]
 	}
 	return "latest"
+}
+
+// NewVersionManagerWithDB creates a version manager with an existing DB connection (for testing)
+func NewVersionManagerWithDB(appName string, db *database.DB) *VersionManager {
+	return &VersionManager{
+		appName:          appName,
+		db:               db,
+		versionGenerator: defaultVersionGenerator,
+	}
+}
+
+// SetVersionGenerator sets a custom version generator (for testing)
+func (vm *VersionManager) SetVersionGenerator(generator VersionGenerator) {
+	vm.versionGenerator = generator
 }
 
 // DeleteApp removes an application and all its data from the database

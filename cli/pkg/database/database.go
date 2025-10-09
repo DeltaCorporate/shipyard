@@ -115,3 +115,22 @@ func (db *DB) GetOrCreateApp(name string) (int64, error) {
 func (db *DB) BeginTx() (*sql.Tx, error) {
 	return db.conn.Begin()
 }
+
+// Test helpers
+
+// NewDBWithConnection creates a DB instance with an existing connection (for testing)
+func NewDBWithConnection(conn *sql.DB, path string) (*DB, error) {
+	return &DB{
+		conn: conn,
+		path: path,
+	}, nil
+}
+
+// ReadSchema reads the schema SQL file (for testing)
+func ReadSchema() (string, error) {
+	schema, err := schemaFS.ReadFile("schema.sql")
+	if err != nil {
+		return "", fmt.Errorf("failed to read schema file: %w", err)
+	}
+	return string(schema), nil
+}

@@ -89,46 +89,63 @@ type MetricsSummary struct {
 }
 
 func getMetricsForPeriod(collector *monitoring.Collector, appName string, period time.Duration) ([]MetricsSummary, error) {
-	// This is a simplified implementation - in a real scenario, you'd query the database
-	// for historical metrics within the specified period
-	
-	// For now, return sample data
-	summaries := []MetricsSummary{
-		{
-			AppName:         "web-app",
-			AvgCPU:          42.5,
-			MaxCPU:          78.2,
-			AvgMemory:       256.0,
-			MaxMemory:       412.8,
-			PodCount:        3,
-			RequestsPerSec:  125.5,
-			AvgResponseTime: 89.3,
-			DataPoints:      120,
-			Period:          period,
-		},
-		{
-			AppName:         "api-service",
-			AvgCPU:          65.1,
-			MaxCPU:          89.7,
-			AvgMemory:       512.0,
-			MaxMemory:       724.1,
-			PodCount:        2,
-			RequestsPerSec:  89.2,
-			AvgResponseTime: 156.8,
-			DataPoints:      118,
-			Period:          period,
-		},
-	}
+	db := collector.GetDB()
+	var summaries []MetricsSummary
 
-	// Filter by app name if specified
 	if appName != "" {
-		var filtered []MetricsSummary
-		for _, summary := range summaries {
-			if summary.AppName == appName {
-				filtered = append(filtered, summary)
-			}
+		// Get metrics for specific app
+		dbSummary, err := db.GetMetricsSummaryForApp(appName, period)
+		if err != nil {
+			return nil, fmt.Errorf("failed to get metrics for app %s: %w", appName, err)
 		}
-		return filtered, nil
+
+		// Get health check data for response time
+		healthSummary, err := db.GetHealthSummary(appName, period)
+		var avgResponseTime float64
+		if err == nil {
+			avgResponseTime = healthSummary.AvgResponseTime
+		}
+
+		summaries = append(summaries, MetricsSummary{
+			AppName:         dbSummary.AppName,
+			AvgCPU:          dbSummary.AvgCPU,
+			MaxCPU:          dbSummary.MaxCPU,
+			AvgMemory:       dbSummary.AvgMemory,
+			MaxMemory:       dbSummary.MaxMemory,
+			PodCount:        int(dbSummary.PodCount),
+			RequestsPerSec:  0, // TODO: implement request rate tracking
+			AvgResponseTime: avgResponseTime,
+			DataPoints:      int(dbSummary.DataPoints),
+			Period:          period,
+		})
+	} else {
+		// Get metrics for all apps
+		dbSummaries, err := db.GetMetricsSummaryForAllApps(period)
+		if err != nil {
+			return nil, fmt.Errorf("failed to get metrics: %w", err)
+		}
+
+		for _, dbSummary := range dbSummaries {
+			// Get health check data for response time
+			healthSummary, err := db.GetHealthSummary(dbSummary.AppName, period)
+			var avgResponseTime float64
+			if err == nil {
+				avgResponseTime = healthSummary.AvgResponseTime
+			}
+
+			summaries = append(summaries, MetricsSummary{
+				AppName:         dbSummary.AppName,
+				AvgCPU:          dbSummary.AvgCPU,
+				MaxCPU:          dbSummary.MaxCPU,
+				AvgMemory:       dbSummary.AvgMemory,
+				MaxMemory:       dbSummary.MaxMemory,
+				PodCount:        int(dbSummary.PodCount),
+				RequestsPerSec:  0, // TODO: implement request rate tracking
+				AvgResponseTime: avgResponseTime,
+				DataPoints:      int(dbSummary.DataPoints),
+				Period:          period,
+			})
+		}
 	}
 
 	return summaries, nil

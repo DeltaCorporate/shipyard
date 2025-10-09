@@ -1,0 +1,3 @@
+app:
+  image: nginx:latest
+  port: 80

@@ -1,0 +1,38 @@
+app:
+  name: my-awesome-app
+  image: ghcr.io/user/my-app:v1.2.3
+  port: 3000
+  namespace: production
+
+resources:
+  cpu: 500m
+  memory: 512Mi
+
+scaling:
+  min: 2
+  max: 10
+  target_cpu: 75
+
+health:
+  liveness:
+    path: /health
+    port: 3000
+    initialDelaySeconds: 30
+    periodSeconds: 10
+  readiness:
+    path: /ready
+    port: 3000
+    initialDelaySeconds: 5
+    periodSeconds: 5
+
+service:
+  type: ClusterIP
+
+env:
+  NODE_ENV: production
+  API_URL: https://api.example.com
+  DATABASE_HOST: postgres.default.svc.cluster.local
+
+domains:
+  - my-app.example.com
+  - api.my-app.example.com

@@ -1,0 +1,9 @@
+app:
+  name: cicd-app
+  image: ghcr.io/user/app:v1.0.0
+  port: 8080
+
+cicd:
+  enabled: true
+  image_tag: "${IMAGE_TAG}"
+  namespace: default
