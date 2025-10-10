@@ -409,5 +409,3 @@ shipyard collect
 ## Voir aussi
 
 - [Guide de monitoring](../guides/monitoring.md)
-- [Configuration paas.yaml](../guides/paas-yaml.md)
-- [Alerting](../guides/alerting.md)
