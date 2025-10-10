@@ -3,8 +3,8 @@ package cmd
 import (
 	"fmt"
 
-	"github.com/spf13/cobra"
 	"github.com/shipyard/cli/pkg/k8s"
+	"github.com/spf13/cobra"
 )
 
 var statusCmd = &cobra.Command{
@@ -20,11 +20,11 @@ var statusCmd = &cobra.Command{
 
 func runStatus() error {
 	fmt.Println("📊 Application Status:")
-	
+
 	client, err := k8s.NewClient()
 	if err != nil {
 		return fmt.Errorf("failed to create k8s client: %w", err)
 	}
-	
+
 	return client.ShowStatus()
 }

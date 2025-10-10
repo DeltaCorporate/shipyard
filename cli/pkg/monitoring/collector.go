@@ -127,7 +127,7 @@ func (c *Collector) collectPodMetrics(app App) error {
 	// Store metrics for each pod
 	for _, podMetric := range podMetrics {
 		podName := podMetric.Name
-		
+
 		// CPU metrics
 		cpuUsage := podMetric.Containers[0].Usage.Cpu().MilliValue()
 		if err := c.storeMetric(Metric{
@@ -474,19 +474,19 @@ func (c *Collector) getMonitoringConfig(appID int64) (*MonitoringConfig, error) 
 	if err != nil {
 		// Create default config if not exists
 		defaultConfig := &MonitoringConfig{
-			AppID:                  appID,
-			Enabled:                true,
-			HealthCheckPath:        "/health",
-			HealthCheckInterval:    30,
-			HealthCheckTimeout:     5,
-			MetricsEnabled:         true,
-			MetricsPath:            "/metrics",
-			MetricsPort:            9090,
-			RetentionDays:          7,
-			CPUThreshold:           80.0,
-			MemoryThreshold:        85.0,
-			ErrorRateThreshold:     5.0,
-			ResponseTimeThreshold:  1000,
+			AppID:                 appID,
+			Enabled:               true,
+			HealthCheckPath:       "/health",
+			HealthCheckInterval:   30,
+			HealthCheckTimeout:    5,
+			MetricsEnabled:        true,
+			MetricsPath:           "/metrics",
+			MetricsPort:           9090,
+			RetentionDays:         7,
+			CPUThreshold:          80.0,
+			MemoryThreshold:       85.0,
+			ErrorRateThreshold:    5.0,
+			ResponseTimeThreshold: 1000,
 		}
 
 		if err := c.createMonitoringConfig(defaultConfig); err != nil {

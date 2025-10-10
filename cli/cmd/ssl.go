@@ -74,7 +74,7 @@ func runInstallSSL() {
 	} else {
 		// Ask for email
 		email := askForEmail()
-		
+
 		// Create ClusterIssuer
 		fmt.Println("📄 Creating Let's Encrypt ClusterIssuer...")
 		if err := createClusterIssuer(email); err != nil {
@@ -137,13 +137,13 @@ func askForEmail() string {
 	reader := bufio.NewReader(os.Stdin)
 	email, _ := reader.ReadString('\n')
 	email = strings.TrimSpace(email)
-	
+
 	// Basic email validation
 	if !strings.Contains(email, "@") || !strings.Contains(email, ".") {
 		fmt.Println("⚠️  Invalid email format. Please try again.")
 		return askForEmail()
 	}
-	
+
 	return email
 }
 

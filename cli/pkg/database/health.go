@@ -2,6 +2,7 @@ package database
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -21,29 +22,29 @@ type HealthCheckRow struct {
 
 // HealthSummary represents aggregated health check data for an app
 type HealthSummary struct {
-	AppName           string
-	TotalChecks       int64
-	HealthyChecks     int64
-	UnhealthyChecks   int64
-	LastCheckStatus   string
-	LastCheckTime     time.Time
-	AvgResponseTime   float64
-	HealthPercentage  float64
+	AppName          string
+	TotalChecks      int64
+	HealthyChecks    int64
+	UnhealthyChecks  int64
+	LastCheckStatus  string
+	LastCheckTime    time.Time
+	AvgResponseTime  float64
+	HealthPercentage float64
 }
 
 // AlertRow represents an alert record
 type AlertRow struct {
-	ID              int64
-	AppID           int64
-	AlertType       string
-	Threshold       float64
-	CurrentValue    float64
-	Severity        string
-	Status          string
-	Message         string
-	CreatedAt       time.Time
-	ResolvedAt      *time.Time
-	AcknowledgedAt  *time.Time
+	ID             int64
+	AppID          int64
+	AlertType      string
+	Threshold      float64
+	CurrentValue   float64
+	Severity       string
+	Status         string
+	Message        string
+	CreatedAt      time.Time
+	ResolvedAt     *time.Time
+	AcknowledgedAt *time.Time
 }
 
 // SaveHealthCheck stores a health check result
@@ -140,7 +141,7 @@ func (db *DB) GetHealthSummary(appName string, since time.Duration) (*HealthSumm
 		&summary.AvgResponseTime,
 	)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, fmt.Errorf("app %s not found", appName)
 		}
 		return nil, fmt.Errorf("failed to get health summary: %w", err)

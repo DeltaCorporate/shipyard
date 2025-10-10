@@ -3,8 +3,8 @@ package cmd
 import (
 	"fmt"
 
-	"github.com/spf13/cobra"
 	"github.com/shipyard/cli/pkg/k8s"
+	"github.com/spf13/cobra"
 )
 
 var (
@@ -22,7 +22,7 @@ var logsCmd = &cobra.Command{
 		if len(args) > 0 {
 			appName = args[0]
 		}
-		
+
 		if err := runLogs(appName); err != nil {
 			fmt.Printf("Error: %v\n", err)
 		}
@@ -37,16 +37,16 @@ func init() {
 
 func runLogs(appName string) error {
 	fmt.Printf("📋 Fetching logs for app: %s\n", appName)
-	
+
 	client, err := k8s.NewClient()
 	if err != nil {
 		return fmt.Errorf("failed to create k8s client: %w", err)
 	}
-	
+
 	options := k8s.LogsOptions{
 		Follow: tail || follow,
 		Since:  since,
 	}
-	
+
 	return client.GetLogs(appName, options)
 }

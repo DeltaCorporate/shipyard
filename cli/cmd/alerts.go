@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
 	"github.com/shipyard/cli/pkg/monitoring"
+	"github.com/spf13/cobra"
 )
 
 var alertsCmd = &cobra.Command{
@@ -180,7 +180,7 @@ func runAlertsConfig(appName string) error {
 func getAlerts(collector *monitoring.Collector, appName string, activeOnly bool) ([]AlertInfo, error) {
 	// This would normally query the database for alerts
 	// For now, return sample data
-	
+
 	now := time.Now()
 	alerts := []AlertInfo{
 		{
@@ -262,7 +262,7 @@ func getAlerts(collector *monitoring.Collector, appName string, activeOnly bool)
 func getAlertsHistory(collector *monitoring.Collector, appName string, period time.Duration) ([]AlertInfo, error) {
 	// This would normally query the database for historical alerts
 	// For now, return sample data by calling getAlerts and filtering by time
-	
+
 	alerts, err := getAlerts(collector, appName, false)
 	if err != nil {
 		return nil, err
@@ -290,31 +290,31 @@ func resolveAlert(collector *monitoring.Collector, alertID int64) error {
 
 // AlertConfig represents alert configuration
 type AlertConfig struct {
-	AppName                string
-	CPUThreshold           float64
-	MemoryThreshold        float64
-	ResponseTimeThreshold  int
-	ErrorRateThreshold     float64
-	HealthCheckEnabled     bool
-	HealthCheckInterval    int
-	NotificationEnabled    bool
-	NotificationChannels   []string
+	AppName               string
+	CPUThreshold          float64
+	MemoryThreshold       float64
+	ResponseTimeThreshold int
+	ErrorRateThreshold    float64
+	HealthCheckEnabled    bool
+	HealthCheckInterval   int
+	NotificationEnabled   bool
+	NotificationChannels  []string
 }
 
 func getAlertConfig(collector *monitoring.Collector, appName string) (*AlertConfig, error) {
 	// This would normally query the database for alert configuration
 	// For now, return sample data
-	
+
 	return &AlertConfig{
-		AppName:                appName,
-		CPUThreshold:           80.0,
-		MemoryThreshold:        85.0,
-		ResponseTimeThreshold:  1000,
-		ErrorRateThreshold:     5.0,
-		HealthCheckEnabled:     true,
-		HealthCheckInterval:    30,
-		NotificationEnabled:    false,
-		NotificationChannels:   []string{"email", "slack"},
+		AppName:               appName,
+		CPUThreshold:          80.0,
+		MemoryThreshold:       85.0,
+		ResponseTimeThreshold: 1000,
+		ErrorRateThreshold:    5.0,
+		HealthCheckEnabled:    true,
+		HealthCheckInterval:   30,
+		NotificationEnabled:   false,
+		NotificationChannels:  []string{"email", "slack"},
 	}, nil
 }
 
@@ -339,7 +339,7 @@ func displayAlertsTable(alerts []AlertInfo, appName string, activeOnly bool) {
 	if activeOnly {
 		title += " (Active Only)"
 	}
-	
+
 	fmt.Println(title)
 	fmt.Println("=" + fmt.Sprintf("%*s", len(title)-1, ""))
 	fmt.Println()
@@ -355,9 +355,10 @@ func displayAlertsTable(alerts []AlertInfo, appName string, activeOnly bool) {
 	// Data rows
 	for _, alert := range alerts {
 		severityIcon := "⚠️"
-		if alert.Severity == "critical" {
+		switch alert.Severity {
+		case "critical":
 			severityIcon = "🔴"
-		} else if alert.Severity == "info" {
+		case "info":
 			severityIcon = "🔵"
 		}
 
@@ -383,7 +384,7 @@ func displayAlertsTable(alerts []AlertInfo, appName string, activeOnly bool) {
 
 	fmt.Printf("└%-4s┴%-12s┴%-15s┴%-10s┴%-8s┴%-12s┴%-40s┘\n",
 		"────", "────────────", "───────────────", "──────────", "────────", "────────────", "────────────────────────────────────────")
-	
+
 	// Summary
 	activeCount := 0
 	criticalCount := 0
@@ -421,7 +422,7 @@ func displayAlertsHistory(alerts []AlertInfo, appName string, period time.Durati
 	if appName != "" {
 		title = fmt.Sprintf("🚨 Alert History for %s (Last %v)", appName, period)
 	}
-	
+
 	fmt.Println(title)
 	fmt.Println("=" + fmt.Sprintf("%*s", len(title)-1, ""))
 	fmt.Println()
@@ -437,21 +438,21 @@ func displayAlertsHistory(alerts []AlertInfo, appName string, period time.Durati
 	for day, dayAlerts := range dayGroups {
 		fmt.Printf("📅 %s (%d alerts)\n", day, len(dayAlerts))
 		fmt.Println(strings.Repeat("─", 50))
-		
+
 		for _, alert := range dayAlerts {
 			statusIcon := "🟡"
 			if alert.Status == "resolved" {
 				statusIcon = "✅"
 			}
-			
+
 			severityIcon := "⚠️"
 			if alert.Severity == "critical" {
 				severityIcon = "🔴"
 			}
-			
+
 			timeStr := alert.CreatedAt.Format("15:04")
 			durationStr := formatDuration(alert.Duration)
-			
+
 			fmt.Printf("  %s %s [%s] %s (%s) - %s\n",
 				timeStr,
 				statusIcon,

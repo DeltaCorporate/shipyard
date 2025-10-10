@@ -11,17 +11,17 @@ import (
 
 // Config represents the paas.yaml configuration file
 type Config struct {
-	App       AppConfig       `yaml:"app"`
-	Build     BuildConfig     `yaml:"build,omitempty"`
-	Resources ResourcesConfig `yaml:"resources,omitempty"`
-	Scaling   ScalingConfig   `yaml:"scaling,omitempty"`
-	Health    HealthConfig    `yaml:"health,omitempty"`
-	Service   ServiceConfig   `yaml:"service,omitempty"`
-	CICD      CICDConfig      `yaml:"cicd,omitempty"`
+	App       AppConfig         `yaml:"app"`
+	Build     BuildConfig       `yaml:"build,omitempty"`
+	Resources ResourcesConfig   `yaml:"resources,omitempty"`
+	Scaling   ScalingConfig     `yaml:"scaling,omitempty"`
+	Health    HealthConfig      `yaml:"health,omitempty"`
+	Service   ServiceConfig     `yaml:"service,omitempty"`
+	CICD      CICDConfig        `yaml:"cicd,omitempty"`
 	Env       map[string]string `yaml:"env,omitempty"`
 	Secrets   map[string]string `yaml:"secrets,omitempty"`
-	Addons    []string        `yaml:"addons,omitempty"`
-	Domains   []string        `yaml:"domains,omitempty"`
+	Addons    []string          `yaml:"addons,omitempty"`
+	Domains   []string          `yaml:"domains,omitempty"`
 }
 
 type AppConfig struct {
@@ -52,24 +52,24 @@ func (a *AppConfig) GetDNSName() string {
 func normalizeDNSName(name string) string {
 	// Convert to lowercase and replace underscores with hyphens
 	result := strings.ToLower(strings.ReplaceAll(name, "_", "-"))
-	
+
 	// Remove any characters that aren't alphanumeric or hyphens
 	reg := regexp.MustCompile(`[^a-z0-9-]`)
 	result = reg.ReplaceAllString(result, "")
-	
+
 	// Ensure it starts with a letter
 	if len(result) > 0 && result[0] >= '0' && result[0] <= '9' {
 		result = "app-" + result
 	}
-	
+
 	// Ensure it doesn't start or end with hyphen
 	result = strings.Trim(result, "-")
-	
+
 	// If empty after cleaning, use a default
 	if result == "" {
 		result = "my-app"
 	}
-	
+
 	return result
 }
 
@@ -107,9 +107,9 @@ type ServiceConfig struct {
 }
 
 type CICDConfig struct {
-	Enabled     bool   `yaml:"enabled,omitempty"`
-	ImageTag    string `yaml:"image_tag,omitempty"`
-	Namespace   string `yaml:"namespace,omitempty"`
+	Enabled   bool   `yaml:"enabled,omitempty"`
+	ImageTag  string `yaml:"image_tag,omitempty"`
+	Namespace string `yaml:"namespace,omitempty"`
 }
 
 // LoadConfig loads and parses the paas.yaml configuration file

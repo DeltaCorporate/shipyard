@@ -110,7 +110,7 @@ func (m *Manager) GetRegistry(registryURL string) (*Registry, error) {
 func (m *Manager) GetRegistryForImage(image string) (*Registry, error) {
 	// Extract registry from image
 	registryURL := extractRegistryFromImage(image)
-	
+
 	// Try to find specific registry
 	registry, err := m.GetRegistry(registryURL)
 	if err == nil {
@@ -305,29 +305,29 @@ func normalizeRegistryURL(registryURL string) string {
 	// Remove protocol
 	registryURL = strings.TrimPrefix(registryURL, "https://")
 	registryURL = strings.TrimPrefix(registryURL, "http://")
-	
+
 	// Handle Docker Hub special case
 	if registryURL == "docker.io" || registryURL == "index.docker.io" || registryURL == "" {
 		return "docker.io"
 	}
-	
+
 	return strings.TrimSuffix(registryURL, "/")
 }
 
 // extractRegistryFromImage extracts registry URL from image name
 func extractRegistryFromImage(image string) string {
 	parts := strings.Split(image, "/")
-	
+
 	// If no slash, it's Docker Hub
 	if len(parts) == 1 {
 		return "docker.io"
 	}
-	
+
 	// If first part contains dot, it's likely a registry URL
 	if strings.Contains(parts[0], ".") || strings.Contains(parts[0], ":") {
 		return parts[0]
 	}
-	
+
 	// Default to Docker Hub
 	return "docker.io"
 }
@@ -336,7 +336,7 @@ func extractRegistryFromImage(image string) string {
 func (m *Manager) CreateDockerConfigSecret(registry *Registry) (map[string]interface{}, error) {
 	// Create Docker config format
 	auth := base64.StdEncoding.EncodeToString([]byte(registry.Username + ":" + registry.Password))
-	
+
 	config := map[string]interface{}{
 		"auths": map[string]interface{}{
 			registry.RegistryURL: map[string]interface{}{
@@ -346,7 +346,7 @@ func (m *Manager) CreateDockerConfigSecret(registry *Registry) (map[string]inter
 			},
 		},
 	}
-	
+
 	return config, nil
 }
 
@@ -359,7 +359,7 @@ func (m *Manager) SelectRegistriesInteractive(imageName string) ([]*Registry, er
 	}
 
 	fmt.Printf("🐳 Select registry secrets for image: %s\n\n", imageName)
-	
+
 	if len(registries) > 0 {
 		fmt.Println("Available registries:")
 		for i, registry := range registries {
@@ -374,12 +374,12 @@ func (m *Manager) SelectRegistriesInteractive(imageName string) ([]*Registry, er
 		fmt.Println("No registries configured.")
 		fmt.Println("  1. Custom registry (enter manually)")
 	}
-	
+
 	fmt.Println("  0. None (skip registry secrets)")
 	fmt.Println()
 
 	fmt.Print("\nSelect registries (comma-separated, e.g., 1,2): ")
-	
+
 	// Read user input
 	var input string
 	fmt.Scanln(&input)
@@ -393,19 +393,19 @@ func (m *Manager) SelectRegistriesInteractive(imageName string) ([]*Registry, er
 	// Parse selections
 	selected := []*Registry{}
 	selections := strings.Split(strings.TrimSpace(input), ",")
-	
+
 	for _, selection := range selections {
 		selection = strings.TrimSpace(selection)
 		if selection == "" || selection == "0" {
 			continue
 		}
-		
+
 		index, err := strconv.Atoi(selection)
 		if err != nil || index < 1 || index > len(registries)+1 {
 			fmt.Printf("⚠️  Invalid selection: %s (must be 1-%d)\n", selection, len(registries)+1)
 			continue
 		}
-		
+
 		// Check if it's the custom registry option
 		if index == len(registries)+1 {
 			customRegistry, err := m.promptForCustomRegistry()
@@ -420,23 +420,23 @@ func (m *Manager) SelectRegistriesInteractive(imageName string) ([]*Registry, er
 		} else {
 			// Existing registry
 			registry := registries[index-1]
-			
+
 			// Decrypt password for the selected registry
 			decryptedRegistry, err := m.GetRegistry(registry.RegistryURL)
 			if err != nil {
 				fmt.Printf("⚠️  Failed to get registry %s: %v\n", registry.RegistryURL, err)
 				continue
 			}
-			
+
 			selected = append(selected, decryptedRegistry)
 			fmt.Printf("✅ Selected: %s\n", registry.RegistryURL)
 		}
 	}
-	
+
 	if len(selected) == 0 {
 		fmt.Println("✅ No registry secrets will be used")
 	}
-	
+
 	return selected, nil
 }
 
@@ -445,40 +445,39 @@ func (m *Manager) ListRegistriesForSelection() ([]Registry, error) {
 	return m.ListRegistries()
 }
 
-
 // promptForCustomRegistry prompts user to enter custom registry credentials
 func (m *Manager) promptForCustomRegistry() (*Registry, error) {
 	fmt.Println("\n📝 Enter custom registry details:")
-	
+
 	var registryURL, username, password string
-	
+
 	fmt.Print("Registry URL (e.g., ghcr.io, docker.io, myregistry.com): ")
 	fmt.Scanln(&registryURL)
-	
+
 	if strings.TrimSpace(registryURL) == "" {
 		fmt.Println("❌ Registry URL cannot be empty")
 		return nil, nil
 	}
-	
+
 	fmt.Print("Username: ")
 	fmt.Scanln(&username)
-	
+
 	if strings.TrimSpace(username) == "" {
 		fmt.Println("❌ Username cannot be empty")
 		return nil, nil
 	}
-	
+
 	fmt.Print("Password/Token: ")
 	fmt.Scanln(&password)
-	
+
 	if strings.TrimSpace(password) == "" {
 		fmt.Println("❌ Password/Token cannot be empty")
 		return nil, nil
 	}
-	
+
 	// Normalize registry URL
 	registryURL = normalizeRegistryURL(registryURL)
-	
+
 	// Create temporary registry (not saved to DB)
 	registry := &Registry{
 		RegistryURL: registryURL,
@@ -486,9 +485,9 @@ func (m *Manager) promptForCustomRegistry() (*Registry, error) {
 		Password:    password,
 		IsDefault:   false,
 	}
-	
+
 	fmt.Printf("✅ Custom registry created: %s (username: %s)\n", registryURL, username)
-	
+
 	return registry, nil
 }
 

@@ -5,8 +5,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/spf13/cobra"
 	"github.com/shipyard/cli/pkg/config"
+	"github.com/spf13/cobra"
 )
 
 var migrateCmd = &cobra.Command{

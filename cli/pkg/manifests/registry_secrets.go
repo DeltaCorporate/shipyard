@@ -25,9 +25,9 @@ data:
 
 // RegistrySecretData represents data for generating registry secrets
 type RegistrySecretData struct {
-	SecretName         string
-	AppName           string
-	DockerConfigJSON  string
+	SecretName       string
+	AppName          string
+	DockerConfigJSON string
 }
 
 // GenerateRegistrySecrets generates Kubernetes secrets for container registries with interactive or auto selection
@@ -40,7 +40,7 @@ func (g *Generator) GenerateRegistrySecrets(appDir string) ([]string, error) {
 	defer manager.Close()
 
 	var selectedRegistries []*registry.Registry
-	
+
 	// Always use interactive selection
 	selectedRegistries, err = manager.SelectRegistriesInteractive(g.config.App.Image)
 	if err != nil {
@@ -100,7 +100,7 @@ func (g *Generator) generateSingleRegistrySecret(appDir string, selectedRegistry
 
 	// Create secret data
 	secretData := RegistrySecretData{
-		SecretName:        secretName,
+		SecretName:       secretName,
 		AppName:          g.config.App.Name,
 		DockerConfigJSON: dockerConfigB64,
 	}
@@ -118,7 +118,7 @@ func (g *Generator) generateSingleRegistrySecret(appDir string, selectedRegistry
 	} else {
 		fileName = fmt.Sprintf("registry-secret-%d.yaml", index+1)
 	}
-	
+
 	filePath := filepath.Join(appDir, fileName)
 	file, err := os.Create(filePath)
 	if err != nil {
@@ -131,6 +131,5 @@ func (g *Generator) generateSingleRegistrySecret(appDir string, selectedRegistry
 		return "", fmt.Errorf("failed to execute registry secret template: %w", err)
 	}
 
-	
 	return secretName, nil
 }

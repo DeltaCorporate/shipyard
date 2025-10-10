@@ -12,6 +12,8 @@ All commands support these global flags:
 
 ## Available Commands
 
+### Deployment Commands
+
 | Command | Description |
 |---------|-------------|
 | [`deploy`](/cli/deploy) | Deploy an application to Kubernetes |
@@ -20,9 +22,27 @@ All commands support these global flags:
 | [`logs`](/cli/logs) | View application logs |
 | [`rollback`](/cli/rollback) | Rollback to a previous deployment |
 | [`releases`](/cli/releases) | List deployment history |
+| [`upgrade`](/cli/upgrade) | Upgrade an existing deployment |
+
+### Configuration Commands
+
+| Command | Description |
+|---------|-------------|
 | [`registry`](/cli/registry) | Manage container registry credentials |
 | [`domain`](/cli/domain) | Manage application domains |
+| [`ssl`](/cli/ssl) | Manage SSL certificates |
 | [`db`](/cli/db) | Database management commands |
+
+### Monitoring Commands
+
+| Command | Description |
+|---------|-------------|
+| [`collect`](/cli/collect) | Collect metrics and health checks |
+| [`monitor`](/cli/monitor) | Real-time monitoring dashboard |
+| [`metrics`](/cli/metrics) | View detailed application metrics |
+| [`health`](/cli/health) | Check application health status |
+| [`alerts`](/cli/alerts) | Manage alerts and notifications |
+| [`events`](/cli/events) | View Kubernetes events |
 
 ## Basic Workflow
 
@@ -45,14 +65,22 @@ shipyard deploy
 shipyard status
 shipyard logs my-app
 
-# 5. Update and redeploy
+# 5. Start metrics collection (optional but recommended)
+shipyard collect daemon --interval 30s &
+
+# 6. View real-time monitoring
+shipyard monitor
+shipyard metrics
+shipyard health
+
+# 7. Update and redeploy
 # (edit paas.yaml with new image)
 shipyard deploy
 
-# 6. Rollback if needed
+# 8. Rollback if needed
 shipyard rollback
 
-# 7. Clean up when done
+# 9. Clean up when done
 shipyard delete
 ```
 

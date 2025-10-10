@@ -5,8 +5,8 @@ import (
 	"log"
 	"time"
 
-	"github.com/spf13/cobra"
 	"github.com/shipyard/cli/pkg/monitoring"
+	"github.com/spf13/cobra"
 )
 
 var healthCmd = &cobra.Command{
@@ -248,7 +248,7 @@ func displayHealthTable(results []HealthCheckResult, appName string) {
 	if appName != "" {
 		title = fmt.Sprintf("🏥 Health Status for %s", appName)
 	}
-	
+
 	fmt.Println(title)
 	fmt.Println("=" + fmt.Sprintf("%*s", len(title)-1, ""))
 	fmt.Println()
@@ -293,7 +293,7 @@ func displayHealthTable(results []HealthCheckResult, appName string) {
 
 	fmt.Printf("└%-15s┴%-12s┴%-10s┴%-6s┴%-12s┴%-8s┴%-12s┘\n",
 		"───────────────", "────────────", "──────────", "──────", "────────────", "────────", "────────────")
-	
+
 	fmt.Printf("\n💡 Tip: Use --watch to monitor health continuously\n")
 }
 
@@ -307,7 +307,7 @@ func displayHealthHistory(history []HealthHistoryItem, appName string, duration 
 	if appName != "" {
 		title = fmt.Sprintf("🏥 Health History for %s (Last %v)", appName, duration)
 	}
-	
+
 	fmt.Println(title)
 	fmt.Println("=" + fmt.Sprintf("%*s", len(title)-1, ""))
 	fmt.Println()
@@ -357,7 +357,7 @@ func displayHealthHistory(history []HealthHistoryItem, appName string, duration 
 
 func formatTimeAgo(t time.Time) string {
 	diff := time.Since(t)
-	
+
 	if diff < time.Minute {
 		return fmt.Sprintf("%ds ago", int(diff.Seconds()))
 	} else if diff < time.Hour {

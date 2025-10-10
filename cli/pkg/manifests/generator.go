@@ -26,7 +26,7 @@ func NewGenerator(cfg *Config) *Generator {
 		// Fallback to local directory on error
 		manifestsDir = "manifests"
 	}
-	
+
 	return &Generator{
 		config:           cfg,
 		outputDir:        manifestsDir,
@@ -34,7 +34,6 @@ func NewGenerator(cfg *Config) *Generator {
 		imagePullSecrets: []string{},
 	}
 }
-
 
 // NewGeneratorWithVersion creates a new manifest generator with version tracking
 func NewGeneratorWithVersion(cfg *Config, version *DeploymentVersion) *Generator {
@@ -44,7 +43,7 @@ func NewGeneratorWithVersion(cfg *Config, version *DeploymentVersion) *Generator
 		// Fallback to local directory on error
 		manifestsDir = "manifests"
 	}
-	
+
 	return &Generator{
 		config:           cfg,
 		outputDir:        manifestsDir,
@@ -53,14 +52,13 @@ func NewGeneratorWithVersion(cfg *Config, version *DeploymentVersion) *Generator
 	}
 }
 
-
 // GenerateAppManifests creates all manifests for an application
 func (g *Generator) GenerateAppManifests() error {
 	// Handle CI/CD mode - check if this is initial deployment or update
 	if g.config.CICD.Enabled {
 		return g.handleCICDDeployment()
 	}
-	
+
 	return g.generateStandardManifests()
 }
 
@@ -68,16 +66,16 @@ func (g *Generator) GenerateAppManifests() error {
 func (g *Generator) handleCICDDeployment() error {
 	appDir := filepath.Join(g.outputDir, "apps", g.config.App.Name)
 	deploymentFile := filepath.Join(appDir, "deployment.yaml")
-	
+
 	// Check if this is the first deployment
 	if _, err := os.Stat(deploymentFile); os.IsNotExist(err) {
 		fmt.Printf("🚀 First deployment - creating manifests with real image, then switching to ${IMAGE_TAG}\n")
-		
+
 		// First: Create manifests with real image
 		if err := g.generateStandardManifests(); err != nil {
 			return err
 		}
-		
+
 		// Note: Image will be replaced with ${IMAGE_TAG} after successful deployment
 		return nil
 	} else {
@@ -92,14 +90,13 @@ func (g *Generator) generateStandardManifests() error {
 	if err := g.generateNamespace(); err != nil {
 		return err
 	}
-	
+
 	appDir := filepath.Join(g.outputDir, "apps", g.config.App.Name)
-	
+
 	// Create app directory
 	if err := os.MkdirAll(appDir, 0755); err != nil {
 		return fmt.Errorf("failed to create app directory %s: %w", appDir, err)
 	}
-
 
 	// Generate registry secrets if needed
 	imagePullSecrets, err := g.GenerateRegistrySecrets(appDir)
@@ -142,10 +139,10 @@ func DeleteManifestsFromDirectory(client *k8s.Client, directory string) error {
 	if client == nil {
 		return fmt.Errorf("client is nil")
 	}
-	
+
 	// Extract app name from directory path
 	appName := filepath.Base(directory)
-	
+
 	// Use the client's delete method
 	return client.DeleteManifests(appName)
 }
@@ -154,24 +151,24 @@ func DeleteManifestsFromDirectory(client *k8s.Client, directory string) error {
 func (g *Generator) updateDeploymentForCICD() error {
 	appDir := filepath.Join(g.outputDir, "apps", g.config.App.Name)
 	deploymentFile := filepath.Join(appDir, "deployment.yaml")
-	
+
 	// Read current deployment file
 	content, err := os.ReadFile(deploymentFile)
 	if err != nil {
 		return fmt.Errorf("failed to read deployment file: %w", err)
 	}
-	
+
 	// Replace the image line with ${IMAGE_TAG}
-	updatedContent := strings.ReplaceAll(string(content), 
+	updatedContent := strings.ReplaceAll(string(content),
 		fmt.Sprintf("image: %s", g.config.App.Image),
 		"image: ${IMAGE_TAG}")
-	
+
 	// Write updated content back
 	err = os.WriteFile(deploymentFile, []byte(updatedContent), 0644)
 	if err != nil {
 		return fmt.Errorf("failed to write updated deployment file: %w", err)
 	}
-	
+
 	fmt.Printf("🔄 Updated deployment.yaml: %s → ${IMAGE_TAG}\n", g.config.App.Image)
 	return nil
 }
@@ -179,24 +176,24 @@ func (g *Generator) updateDeploymentForCICD() error {
 // generateNamespace creates a namespace manifest if needed
 func (g *Generator) generateNamespace() error {
 	targetNamespace := g.config.App.GetNamespace()
-	
+
 	// Skip if using default namespace
 	if targetNamespace == "default" {
 		return nil
 	}
-	
+
 	sharedDir := filepath.Join(g.outputDir, "shared")
 	if err := os.MkdirAll(sharedDir, 0755); err != nil {
 		return fmt.Errorf("failed to create shared directory %s: %w", sharedDir, err)
 	}
-	
+
 	namespacePath := filepath.Join(sharedDir, fmt.Sprintf("namespace-%s.yaml", targetNamespace))
-	
+
 	// Check if namespace file already exists
 	if _, err := os.Stat(namespacePath); err == nil {
 		return nil // Already exists
 	}
-	
+
 	namespaceContent := fmt.Sprintf(`apiVersion: v1
 kind: Namespace
 metadata:
@@ -205,12 +202,12 @@ metadata:
     managed-by: shipyard
     app: %s
 `, targetNamespace, g.config.App.Name)
-	
+
 	err := os.WriteFile(namespacePath, []byte(namespaceContent), 0644)
 	if err != nil {
 		return fmt.Errorf("failed to create namespace file: %w", err)
 	}
-	
+
 	return nil
 }
 
@@ -218,4 +215,3 @@ metadata:
 func (g *Generator) UpdateDeploymentForCICD() error {
 	return g.updateDeploymentForCICD()
 }
-

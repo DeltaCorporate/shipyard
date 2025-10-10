@@ -3,6 +3,7 @@ package database
 import (
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 
 	"github.com/shipyard/cli/pkg/config"
@@ -93,7 +94,7 @@ func (db *DB) GetOrCreateApp(name string) (int64, error) {
 		return appID, nil
 	}
 
-	if err != sql.ErrNoRows {
+	if !errors.Is(err, sql.ErrNoRows) {
 		return 0, fmt.Errorf("failed to query app: %w", err)
 	}
 

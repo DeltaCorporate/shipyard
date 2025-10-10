@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/spf13/cobra"
 	"github.com/shipyard/cli/pkg/domains"
 	"github.com/shipyard/cli/pkg/manifests"
+	"github.com/spf13/cobra"
 )
 
 var domainCmd = &cobra.Command{
@@ -199,19 +199,19 @@ func runDomainInteractive() error {
 	for {
 		fmt.Printf("\n🌐 Domain Management - %s\n", config.App.Name)
 		fmt.Println("=============================")
-		
+
 		// Show current domains first
 		domainManager, err := domains.NewManager()
 		if err != nil {
 			return fmt.Errorf("failed to create domain manager: %w", err)
 		}
-		
+
 		appDomains, err := domainManager.GetDomainsForApp(config.App.Name)
 		if err != nil {
 			domainManager.Close()
 			return fmt.Errorf("failed to get domains: %w", err)
 		}
-		
+
 		if len(appDomains) > 0 {
 			fmt.Println("\nCurrent domains:")
 			for i, domain := range appDomains {
@@ -224,19 +224,19 @@ func runDomainInteractive() error {
 		} else {
 			fmt.Println("\n📋 No domains configured")
 		}
-		
+
 		domainManager.Close()
-		
+
 		fmt.Println("\nActions:")
 		fmt.Println("  1. Add domain")
 		fmt.Println("  2. Remove domain")
 		fmt.Println("  3. List domains (detailed)")
 		fmt.Println("  0. Exit")
-		
+
 		fmt.Print("\nSelect action: ")
 		var choice string
 		fmt.Scanln(&choice)
-		
+
 		switch strings.TrimSpace(choice) {
 		case "1":
 			if err := interactiveAddDomain(); err != nil {
@@ -263,22 +263,22 @@ func runDomainInteractive() error {
 func interactiveAddDomain() error {
 	fmt.Println("\n📝 Add Domain")
 	fmt.Println("=============")
-	
+
 	var hostname string
-	
+
 	fmt.Print("Domain/Hostname (e.g., api.myapp.com): ")
 	fmt.Scanln(&hostname)
-	
+
 	if strings.TrimSpace(hostname) == "" {
 		return fmt.Errorf("hostname cannot be empty")
 	}
-	
+
 	// Validate hostname format
 	hostname = strings.ToLower(strings.TrimSpace(hostname))
 	if !strings.Contains(hostname, ".") {
 		return fmt.Errorf("hostname must include a domain (e.g., api.myapp.com)")
 	}
-	
+
 	return runDomainAdd(hostname)
 }
 
@@ -295,20 +295,20 @@ func interactiveRemoveDomain() error {
 		return fmt.Errorf("failed to create domain manager: %w", err)
 	}
 	defer domainManager.Close()
-	
+
 	appDomains, err := domainManager.GetDomainsForApp(config.App.Name)
 	if err != nil {
 		return fmt.Errorf("failed to get domains: %w", err)
 	}
-	
+
 	if len(appDomains) == 0 {
 		fmt.Println("📋 No domains to remove")
 		return nil
 	}
-	
+
 	fmt.Println("\n🗑️  Remove Domain")
 	fmt.Println("=================")
-	
+
 	fmt.Println("Select domain to remove:")
 	for i, domain := range appDomains {
 		sslStatus := "✅"
@@ -318,33 +318,32 @@ func interactiveRemoveDomain() error {
 		fmt.Printf("  %d. https://%s %s\n", i+1, domain.Hostname, sslStatus)
 	}
 	fmt.Println("  0. Cancel")
-	
+
 	fmt.Print("\nSelect: ")
 	var choice string
 	fmt.Scanln(&choice)
-	
+
 	if choice == "0" || strings.TrimSpace(choice) == "" {
 		fmt.Println("❌ Cancelled")
 		return nil
 	}
-	
+
 	index, err := strconv.Atoi(strings.TrimSpace(choice))
 	if err != nil || index < 1 || index > len(appDomains) {
 		return fmt.Errorf("invalid selection")
 	}
-	
+
 	selectedDomain := appDomains[index-1]
-	
+
 	// Confirm removal
 	fmt.Printf("⚠️  Are you sure you want to remove %s? (y/N): ", selectedDomain.Hostname)
 	var confirm string
 	fmt.Scanln(&confirm)
-	
+
 	if strings.ToLower(strings.TrimSpace(confirm)) != "y" {
 		fmt.Println("❌ Cancelled")
 		return nil
 	}
-	
+
 	return runDomainRemove(selectedDomain.Hostname)
 }
-

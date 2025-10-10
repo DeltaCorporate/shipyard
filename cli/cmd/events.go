@@ -5,8 +5,8 @@ import (
 	"log"
 	"time"
 
-	"github.com/spf13/cobra"
 	"github.com/shipyard/cli/pkg/monitoring"
+	"github.com/spf13/cobra"
 )
 
 var eventsCmd = &cobra.Command{
@@ -51,16 +51,16 @@ func init() {
 
 // EventInfo represents an application or cluster event
 type EventInfo struct {
-	Timestamp    time.Time
-	AppName      string
-	Component    string
-	Type         string
-	Reason       string
-	Message      string
-	Source       string
-	Count        int
-	FirstSeen    time.Time
-	LastSeen     time.Time
+	Timestamp time.Time
+	AppName   string
+	Component string
+	Type      string
+	Reason    string
+	Message   string
+	Source    string
+	Count     int
+	FirstSeen time.Time
+	LastSeen  time.Time
 }
 
 func runEvents(appName string, follow bool, since time.Duration, eventType string) error {
@@ -122,7 +122,7 @@ func runEventsFollow(collector *monitoring.Collector, appName, eventType string)
 func getEvents(collector *monitoring.Collector, appName string, since time.Duration, eventType string) ([]EventInfo, error) {
 	// This would normally query Kubernetes events and application events from the database
 	// For now, return sample data
-	
+
 	now := time.Now()
 	events := []EventInfo{
 		{
@@ -280,7 +280,7 @@ func displayEventsTable(events []EventInfo, appName string, since time.Duration,
 	if eventType != "" {
 		title += fmt.Sprintf(" - Type: %s", eventType)
 	}
-	
+
 	fmt.Println(title)
 	fmt.Println("=" + fmt.Sprintf("%*s", len(title)-1, ""))
 	fmt.Println()
@@ -351,7 +351,7 @@ func displayEventsTable(events []EventInfo, appName string, since time.Duration,
 		fmt.Printf(", %d errors", errorCount)
 	}
 	fmt.Println()
-	
+
 	fmt.Printf("💡 Tip: Use --follow to stream events in real-time\n")
 }
 

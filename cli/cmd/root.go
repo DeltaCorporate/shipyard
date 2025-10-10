@@ -38,4 +38,5 @@ func init() {
 	rootCmd.AddCommand(healthCmd)
 	rootCmd.AddCommand(alertsCmd)
 	rootCmd.AddCommand(eventsCmd)
+	rootCmd.AddCommand(collectCmd)
 }

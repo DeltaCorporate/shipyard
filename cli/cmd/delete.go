@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/spf13/cobra"
 	"github.com/shipyard/cli/pkg/config"
 	"github.com/shipyard/cli/pkg/domains"
 	"github.com/shipyard/cli/pkg/manifests"
+	"github.com/spf13/cobra"
 )
 
 var (
@@ -34,7 +34,7 @@ Examples:
   shipyard delete --all             # Delete all apps
   shipyard delete --force           # Skip confirmation prompts`,
 	Args: cobra.MaximumNArgs(1),
-	Run:  func(cmd *cobra.Command, args []string) {
+	Run: func(cmd *cobra.Command, args []string) {
 		runDelete(args)
 	},
 }
@@ -124,7 +124,7 @@ func deleteAllApps() error {
 		reader := bufio.NewReader(os.Stdin)
 		response, _ := reader.ReadString('\n')
 		response = strings.TrimSpace(strings.ToLower(response))
-		
+
 		if response != "y" && response != "yes" {
 			fmt.Println("❌ Deletion cancelled")
 			return nil
@@ -136,7 +136,7 @@ func deleteAllApps() error {
 	if err != nil {
 		return fmt.Errorf("failed to get apps directory: %w", err)
 	}
-	
+
 	if _, err := os.Stat(manifestsDir); os.IsNotExist(err) {
 		fmt.Println("ℹ️  No apps found to delete")
 		return nil
@@ -164,7 +164,7 @@ func deleteAllApps() error {
 	fmt.Printf("🧹 Cleaning up empty directories...\n")
 	manifestsBaseDir, _ := config.GetManifestsDir()
 	cleanupEmptyDirectories(manifestsBaseDir)
-	
+
 	fmt.Printf("✅ Successfully deleted %d applications\n", deletedCount)
 	return nil
 }
@@ -179,7 +179,7 @@ func confirmDeletion(appName string) bool {
 	reader := bufio.NewReader(os.Stdin)
 	response, _ := reader.ReadString('\n')
 	response = strings.TrimSpace(strings.ToLower(response))
-	
+
 	return response == "y" || response == "yes"
 }
 
@@ -226,7 +226,7 @@ func deleteManifestFiles(appName string) error {
 	}
 
 	manifestDir := filepath.Join(appsDir, appName)
-	
+
 	// Check if directory exists
 	if _, err := os.Stat(manifestDir); os.IsNotExist(err) {
 		fmt.Printf("ℹ️  No manifest files found for %s\n", appName)
@@ -235,7 +235,7 @@ func deleteManifestFiles(appName string) error {
 
 	// Show what we're about to delete
 	fmt.Printf("🗑️  Deleting manifest directory: %s\n", manifestDir)
-	
+
 	// List files being deleted for debug
 	files, err := os.ReadDir(manifestDir)
 	if err == nil {
@@ -251,11 +251,11 @@ func deleteManifestFiles(appName string) error {
 	}
 
 	fmt.Printf("✅ Deleted manifest directory: %s\n", manifestDir)
-	
+
 	// Clean up empty parent directories
 	manifestsBaseDir, _ := config.GetManifestsDir()
 	cleanupEmptyDirectories(manifestsBaseDir)
-	
+
 	return nil
 }
 
@@ -335,43 +335,43 @@ func deleteIngressFiles(appName string) error {
 // deleteIngressFromKubernetes removes ingress from Kubernetes cluster
 func deleteIngressFromKubernetes(baseDomain string) error {
 	ingressName := fmt.Sprintf("%s-ingress", baseDomain)
-	
+
 	fmt.Printf("🗑️  Deleting ingress %s from Kubernetes\n", ingressName)
-	
+
 	// Use kubectl to delete the ingress directly
 	cmd := fmt.Sprintf("kubectl delete ingress %s --ignore-not-found=true", ingressName)
-	
+
 	// Execute the command (this is a simple approach)
 	// In a production environment, you'd use proper subprocess execution
 	if err := executeKubectlCommand(cmd); err != nil {
 		fmt.Printf("⚠️  Warning: Could not delete ingress %s: %v\n", ingressName, err)
 	}
-	
+
 	return nil
 }
 
 // executeKubectlCommand executes a kubectl command
 func executeKubectlCommand(cmdStr string) error {
 	fmt.Printf("📋 Executing: %s\n", cmdStr)
-	
+
 	// Split the command string into parts
 	parts := strings.Fields(cmdStr)
 	if len(parts) == 0 {
 		return fmt.Errorf("empty command")
 	}
-	
+
 	// Execute the command
 	cmd := exec.Command(parts[0], parts[1:]...)
 	output, err := cmd.CombinedOutput()
-	
+
 	if err != nil {
-		return fmt.Errorf("command failed: %s, output: %s", err, string(output))
+		return fmt.Errorf("command failed: %w, output: %s", err, string(output))
 	}
-	
+
 	if len(output) > 0 {
 		fmt.Printf("✅ %s\n", strings.TrimSpace(string(output)))
 	}
-	
+
 	return nil
 }
 
@@ -409,7 +409,6 @@ func cleanupEmptyDirectories(startPath string) {
 		os.Remove(startPath)
 	}
 }
-
 
 // deleteNamespace deletes a Kubernetes namespace
 func deleteNamespace(namespaceName string) error {

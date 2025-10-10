@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/spf13/cobra"
-	"github.com/shipyard/cli/pkg/manifests"
 	"github.com/shipyard/cli/pkg/k8s"
+	"github.com/shipyard/cli/pkg/manifests"
+	"github.com/spf13/cobra"
 )
 
 var rollbackCmd = &cobra.Command{
@@ -90,9 +90,9 @@ func runRollback(targetIdentifier string) error {
 
 	// Generate manifests with rollback version
 	generator := manifests.NewGeneratorWithVersion(config, rollbackVersion)
-	
+
 	fmt.Printf("📦 Generating rollback manifests...\n")
-	
+
 	if err := generator.GenerateAppManifests(); err != nil {
 		// Mark rollback as failed
 		newVersionManager.UpdateVersionStatus(rollbackVersion.Version, "failed")
@@ -178,17 +178,18 @@ func runRollbackInteractive() error {
 		// Only show successful deployments for rollback
 		if version.Status == "success" {
 			successfulVersions = append(successfulVersions, version)
-			
+
 			statusIcon := "✅"
-			if version.Status == "failed" {
+			switch version.Status {
+			case "failed":
 				statusIcon = "❌"
-			} else if version.Status == "pending" {
+			case "pending":
 				statusIcon = "⏳"
 			}
 
-			fmt.Printf("%-5d %-15s %-25s %-10s %-20s\n", 
-				len(successfulVersions), 
-				version.Version, 
+			fmt.Printf("%-5d %-15s %-25s %-10s %-20s\n",
+				len(successfulVersions),
+				version.Version,
 				version.ImageTag,
 				statusIcon,
 				version.Timestamp.Format("2006-01-02 15:04"),
@@ -224,7 +225,7 @@ func runRollbackInteractive() error {
 	fmt.Printf("   From: %s (%s)\n", config.App.Image, "current")
 	fmt.Printf("   To: %s (%s)\n", selectedVersion.Image, selectedVersion.Version)
 	fmt.Printf("   Deployed: %s\n", selectedVersion.Timestamp.Format("2006-01-02 15:04:05"))
-	
+
 	// Confirm rollback
 	fmt.Print("\n⚠️  Are you sure you want to rollback? (y/N): ")
 	var confirm string

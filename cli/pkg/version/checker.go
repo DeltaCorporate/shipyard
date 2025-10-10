@@ -16,10 +16,10 @@ var Current = "dev"
 
 // CheckInfo holds version check information
 type CheckInfo struct {
-	LastCheck    time.Time `json:"last_check"`
-	LatestVersion string    `json:"latest_version"`
-	CurrentVersion string   `json:"current_version"`
-	Notified     bool      `json:"notified"`
+	LastCheck      time.Time `json:"last_check"`
+	LatestVersion  string    `json:"latest_version"`
+	CurrentVersion string    `json:"current_version"`
+	Notified       bool      `json:"notified"`
 }
 
 // NotifyIfUpdateAvailable checks for updates and shows notification if needed
@@ -48,7 +48,7 @@ func NotifyIfUpdateAvailable(currentVersion string) {
 // shouldCheckForUpdate determines if we should check for updates
 func shouldCheckForUpdate() bool {
 	checkFile := getCheckFilePath()
-	
+
 	info, err := os.Stat(checkFile)
 	if err != nil {
 		// File doesn't exist, should check
@@ -106,17 +106,17 @@ func getCheckFilePath() string {
 	if err != nil {
 		return "/tmp/shipyard-version-check"
 	}
-	
+
 	shipyardDir := filepath.Join(homeDir, ".shipyard")
 	os.MkdirAll(shipyardDir, 0755)
-	
+
 	return filepath.Join(shipyardDir, "version-check.json")
 }
 
 // updateCheckInfo updates the version check information
 func updateCheckInfo(currentVersion, latestVersion string) {
 	checkFile := getCheckFilePath()
-	
+
 	info := CheckInfo{
 		LastCheck:      time.Now(),
 		LatestVersion:  latestVersion,
@@ -146,7 +146,7 @@ func updateCheckInfo(currentVersion, latestVersion string) {
 // wasNotifiedToday checks if user was already notified about this version today
 func wasNotifiedToday(currentVersion, latestVersion string) bool {
 	checkFile := getCheckFilePath()
-	
+
 	data, err := os.ReadFile(checkFile)
 	if err != nil {
 		return false
@@ -158,16 +158,16 @@ func wasNotifiedToday(currentVersion, latestVersion string) bool {
 	}
 
 	// Check if we already notified about this specific version combination today
-	return info.Notified && 
-		   info.CurrentVersion == currentVersion && 
-		   info.LatestVersion == latestVersion &&
-		   time.Since(info.LastCheck) < 24*time.Hour
+	return info.Notified &&
+		info.CurrentVersion == currentVersion &&
+		info.LatestVersion == latestVersion &&
+		time.Since(info.LastCheck) < 24*time.Hour
 }
 
 // markAsNotified marks that the user has been notified about the available update
 func markAsNotified(currentVersion, latestVersion string) {
 	checkFile := getCheckFilePath()
-	
+
 	info := CheckInfo{
 		LastCheck:      time.Now(),
 		LatestVersion:  latestVersion,

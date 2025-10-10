@@ -1,0 +1,73 @@
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  enable:
+    # Enabled by default
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+
+    # Additional linters
+    - misspell
+    - unconvert
+    - gocritic
+    - revive
+    - bodyclose
+    - errchkjson
+    - errname
+    - errorlint
+    - nilerr
+    - nilnil
+    - noctx
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+
+linters-settings:
+  errcheck:
+    check-type-assertions: true
+    check-blank: true
+
+  govet:
+    enable-all: true
+
+  gocritic:
+    enabled-tags:
+      - diagnostic
+      - performance
+      - style
+    disabled-checks:
+      - ifElseChain
+      - singleCaseSwitch
+
+  revive:
+    rules:
+      - name: exported
+        disabled: true
+      - name: package-comments
+        disabled: true
+
+issues:
+  exclude-rules:
+    # Exclude some linters from running on tests files
+    - path: _test\.go
+      linters:
+        - errcheck
+        - gocritic
+        - noctx
+
+    # Exclude known issues in generated code
+    - path: pkg/database/schema.go
+      linters:
+        - all
+
+  max-issues-per-linter: 0
+  max-same-issues: 0

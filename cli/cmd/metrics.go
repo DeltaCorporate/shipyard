@@ -5,8 +5,8 @@ import (
 	"log"
 	"time"
 
-	"github.com/spf13/cobra"
 	"github.com/shipyard/cli/pkg/monitoring"
+	"github.com/spf13/cobra"
 )
 
 var metricsCmd = &cobra.Command{
@@ -76,16 +76,16 @@ func runMetrics(appName string, period time.Duration, format string) error {
 
 // MetricsSummary represents aggregated metrics for an app
 type MetricsSummary struct {
-	AppName          string
-	AvgCPU           float64
-	MaxCPU           float64
-	AvgMemory        float64
-	MaxMemory        float64
-	PodCount         int
-	RequestsPerSec   float64
-	AvgResponseTime  float64
-	DataPoints       int
-	Period           time.Duration
+	AppName         string
+	AvgCPU          float64
+	MaxCPU          float64
+	AvgMemory       float64
+	MaxMemory       float64
+	PodCount        int
+	RequestsPerSec  float64
+	AvgResponseTime float64
+	DataPoints      int
+	Period          time.Duration
 }
 
 func getMetricsForPeriod(collector *monitoring.Collector, appName string, period time.Duration) ([]MetricsSummary, error) {
@@ -161,13 +161,13 @@ func displayMetricsTable(metrics []MetricsSummary, appName string, period time.D
 	if appName != "" {
 		title = fmt.Sprintf("📊 Metrics for %s (Last %v)", appName, period)
 	}
-	
+
 	fmt.Println(title)
 	fmt.Println("=" + fmt.Sprintf("%*s", len(title)-1, ""))
 	fmt.Println()
 
 	// Header
-	fmt.Printf("┌%-15s┬%-10s┬%-10s┬%-12s┬%-12s┬%-8s┬%-10s┬%-12s┐\n", 
+	fmt.Printf("┌%-15s┬%-10s┬%-10s┬%-12s┬%-12s┬%-8s┬%-10s┬%-12s┐\n",
 		"───────────────", "──────────", "──────────", "────────────", "────────────", "────────", "──────────", "────────────")
 	fmt.Printf("│%-15s│%-10s│%-10s│%-12s│%-12s│%-8s│%-10s│%-12s│\n",
 		"APP NAME", "AVG CPU%", "MAX CPU%", "AVG MEM(MB)", "MAX MEM(MB)", "PODS", "REQ/SEC", "AVG RESP(ms)")
@@ -190,7 +190,7 @@ func displayMetricsTable(metrics []MetricsSummary, appName string, period time.D
 
 	fmt.Printf("└%-15s┴%-10s┴%-10s┴%-12s┴%-12s┴%-8s┴%-10s┴%-12s┘\n",
 		"───────────────", "──────────", "──────────", "────────────", "────────────", "────────", "──────────", "────────────")
-	
+
 	fmt.Printf("\n💡 Tip: Use 'shipyard monitor' for real-time monitoring\n")
 }
 

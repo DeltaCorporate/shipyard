@@ -11,14 +11,14 @@ func GetShipyardDir() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	
+
 	shipyardDir := filepath.Join(homeDir, ".shipyard")
-	
+
 	// Create directory if it doesn't exist
 	if err := os.MkdirAll(shipyardDir, 0755); err != nil {
 		return "", err
 	}
-	
+
 	return shipyardDir, nil
 }
 
@@ -28,14 +28,14 @@ func GetManifestsDir() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	
+
 	manifestsDir := filepath.Join(shipyardDir, "manifests")
-	
+
 	// Create directory if it doesn't exist
 	if err := os.MkdirAll(manifestsDir, 0755); err != nil {
 		return "", err
 	}
-	
+
 	return manifestsDir, nil
 }
 
@@ -45,7 +45,7 @@ func GetDatabasePath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	
+
 	return filepath.Join(manifestsDir, "shipyard.db"), nil
 }
 
@@ -55,14 +55,14 @@ func GetAppsDir() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	
+
 	appsDir := filepath.Join(manifestsDir, "apps")
-	
+
 	// Create directory if it doesn't exist
 	if err := os.MkdirAll(appsDir, 0755); err != nil {
 		return "", err
 	}
-	
+
 	return appsDir, nil
 }
 
@@ -72,13 +72,13 @@ func GetSharedDir() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	
+
 	sharedDir := filepath.Join(manifestsDir, "shared")
-	
+
 	// Create directory if it doesn't exist
 	if err := os.MkdirAll(sharedDir, 0755); err != nil {
 		return "", err
 	}
-	
+
 	return sharedDir, nil
 }

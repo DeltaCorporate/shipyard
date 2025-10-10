@@ -15,7 +15,39 @@ permissions:
   contents: write
 
 jobs:
+  test:
+    name: Run Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v4
+        with:
+          go-version: '1.21'
+
+      - name: Cache Go modules
+        uses: actions/cache@v3
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
+
+      - name: Run CLI tests
+        working-directory: cli
+        run: go test -v -race ./...
+
+      - name: Run database tests
+        working-directory: tests
+        run: |
+          go mod download
+          go test -v -race ./cli/pkg/database/...
+          go test -v -race ./cli/pkg/manifests/...
+
   build:
+    needs: test
     runs-on: ubuntu-latest
     strategy:
       matrix:

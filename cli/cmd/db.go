@@ -5,8 +5,8 @@ import (
 	"os"
 	"text/tabwriter"
 
-	"github.com/spf13/cobra"
 	"github.com/shipyard/cli/pkg/database"
+	"github.com/spf13/cobra"
 )
 
 var dbCmd = &cobra.Command{

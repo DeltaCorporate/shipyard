@@ -23,8 +23,8 @@ type Domain struct {
 
 // DomainGroup represents domains grouped by base domain
 type DomainGroup struct {
-	BaseDomain string    `json:"base_domain"`
-	Domains    []Domain  `json:"domains"`
+	BaseDomain string   `json:"base_domain"`
+	Domains    []Domain `json:"domains"`
 }
 
 // Manager handles domain operations
@@ -62,7 +62,7 @@ func (m *Manager) AddDomain(appName, hostname string) error {
 		FROM domains d 
 		JOIN apps a ON d.app_id = a.id 
 		WHERE d.hostname = ?`, hostname).Scan(&existingApp)
-	
+
 	if err == nil {
 		if existingApp == appName {
 			return fmt.Errorf("domain %s already exists for app %s", hostname, appName)

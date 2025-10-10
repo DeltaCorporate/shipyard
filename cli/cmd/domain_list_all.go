@@ -5,8 +5,8 @@ import (
 	"os"
 	"text/tabwriter"
 
-	"github.com/spf13/cobra"
 	"github.com/shipyard/cli/pkg/domains"
+	"github.com/spf13/cobra"
 )
 
 var domainListAllCmd = &cobra.Command{
@@ -48,7 +48,7 @@ func runDomainListAll() error {
 
 	for _, group := range domainGroups {
 		fmt.Printf("🌐 %s (Ingress: manifests/shared/%s.yaml)\n", group.BaseDomain, group.BaseDomain)
-		
+
 		w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
 		fmt.Fprintf(w, "   Hostname\tApp\tSSL\tCreated\n")
 		fmt.Fprintf(w, "   --------\t---\t---\t-------\n")
@@ -59,11 +59,11 @@ func runDomainListAll() error {
 				sslStatus = "❌"
 			}
 			createdAt := domain.CreatedAt.Format("2006-01-02")
-			
-			fmt.Fprintf(w, "   %s\t%s\t%s\t%s\n", 
+
+			fmt.Fprintf(w, "   %s\t%s\t%s\t%s\n",
 				domain.Hostname, domain.AppName, sslStatus, createdAt)
 		}
-		
+
 		w.Flush()
 		fmt.Printf("   └─ SSL Certificate: %s-tls (wildcard)\n\n", group.BaseDomain)
 	}

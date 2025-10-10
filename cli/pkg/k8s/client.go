@@ -2,6 +2,7 @@ package k8s
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/ioutil"
@@ -13,7 +14,7 @@ import (
 	"github.com/shipyard/cli/pkg/config"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/errors"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -96,13 +97,13 @@ func (c *Client) ApplyManifestsWithNamespace(appName, appNamespace string) error
 		return fmt.Errorf("failed to get apps directory: %w", err)
 	}
 	appDir := filepath.Join(appsDir, appName)
-	
+
 	// Apply shared manifests first (including namespaces)
 	sharedDir, err := config.GetSharedDir()
 	if err != nil {
 		return fmt.Errorf("failed to get shared directory: %w", err)
 	}
-	
+
 	if _, err := os.Stat(sharedDir); err == nil {
 		if err := c.applyManifestsFromDir(sharedDir); err != nil {
 			return fmt.Errorf("failed to apply shared manifests: %w", err)
@@ -149,7 +150,7 @@ func (c *Client) applyManifestsFromDir(dir string) error {
 		if err := c.applyManifest(filePath); err != nil {
 			return fmt.Errorf("failed to apply %s: %w", filePath, err)
 		}
-		
+
 		fmt.Printf("✅ Applied: %s\n", filePath)
 	}
 
@@ -165,7 +166,7 @@ func (c *Client) applyManifest(filename string) error {
 
 	// Handle multiple documents in one file
 	documents := strings.Split(string(data), "---")
-	
+
 	for _, doc := range documents {
 		doc = strings.TrimSpace(doc)
 		if doc == "" {
@@ -185,7 +186,7 @@ func (c *Client) applyYAMLDocument(data []byte) error {
 	// Decode YAML to unstructured object
 	decoder := yaml.NewDecodingSerializer(unstructured.UnstructuredJSONScheme)
 	obj := &unstructured.Unstructured{}
-	
+
 	if _, _, err := decoder.Decode(data, nil, obj); err != nil {
 		return fmt.Errorf("failed to decode YAML: %w", err)
 	}
@@ -213,8 +214,8 @@ func (c *Client) applyYAMLDocument(data []byte) error {
 
 	// Try to get existing resource
 	existing, err := resourceClient.Get(context.TODO(), obj.GetName(), metav1.GetOptions{})
-	
-	if errors.IsNotFound(err) {
+
+	if k8serrors.IsNotFound(err) {
 		// Create new resource
 		_, err = resourceClient.Create(context.TODO(), obj, metav1.CreateOptions{})
 		return err
@@ -225,14 +226,14 @@ func (c *Client) applyYAMLDocument(data []byte) error {
 	// Update existing resource
 	obj.SetResourceVersion(existing.GetResourceVersion())
 	_, err = resourceClient.Update(context.TODO(), obj, metav1.UpdateOptions{})
-	
+
 	return err
 }
 
 // ShowStatus displays the status of applications
 func (c *Client) ShowStatus() error {
 	fmt.Println("📊 Application Status:")
-	
+
 	// Get all deployments with shipyard label
 	deployments, err := c.clientset.AppsV1().Deployments(c.namespace).List(
 		context.TODO(), metav1.ListOptions{
@@ -263,12 +264,12 @@ func (c *Client) ShowStatus() error {
 		replicas := fmt.Sprintf("%d/%d", deployment.Status.ReadyReplicas, deployment.Status.Replicas)
 		age := time.Since(deployment.CreationTimestamp.Time).Truncate(time.Minute)
 
-		fmt.Printf("│%-20s│%-12s│%-10s│%-15s│\n", 
+		fmt.Printf("│%-20s│%-12s│%-10s│%-15s│\n",
 			deployment.Name, status, replicas, age.String())
 	}
 
 	fmt.Printf("└%-20s┴%-12s┴%-10s┴%-15s┘\n", strings.Repeat("─", 20), strings.Repeat("─", 12), strings.Repeat("─", 10), strings.Repeat("─", 15))
-	
+
 	return nil
 }
 
@@ -279,7 +280,7 @@ func (c *Client) GetLogs(appName string, options LogsOptions) error {
 	}
 
 	fmt.Printf("📋 Logs for app: %s\n", appName)
-	
+
 	// Get pods for the app
 	pods, err := c.clientset.CoreV1().Pods(c.namespace).List(
 		context.TODO(), metav1.ListOptions{
@@ -296,11 +297,11 @@ func (c *Client) GetLogs(appName string, options LogsOptions) error {
 	// For now, just get logs from the first pod
 	// TODO: Merge logs from multiple pods
 	pod := pods.Items[0]
-	
+
 	logOptions := &corev1.PodLogOptions{
 		Follow: options.Follow,
 	}
-	
+
 	if options.Since != "" {
 		duration, err := time.ParseDuration(options.Since)
 		if err != nil {
@@ -311,7 +312,7 @@ func (c *Client) GetLogs(appName string, options LogsOptions) error {
 	}
 
 	req := c.clientset.CoreV1().Pods(c.namespace).GetLogs(pod.Name, logOptions)
-	
+
 	logs, err := req.Stream(context.TODO())
 	if err != nil {
 		return fmt.Errorf("failed to stream logs: %w", err)
@@ -347,7 +348,7 @@ func loadKubeConfig() (*rest.Config, error) {
 func (c *Client) waitForDeployment(name, namespace string, timeout time.Duration) error {
 	lastReplicasReady := int32(-1)
 	lastEventsCount := 0
-	
+
 	return wait.PollImmediate(2*time.Second, timeout, func() (bool, error) {
 		// Get deployment status
 		deployment, err := c.clientset.AppsV1().Deployments(namespace).Get(
@@ -402,9 +403,9 @@ func (c *Client) waitForDeployment(name, namespace string, timeout time.Duration
 					// Show container statuses for pending pods
 					for _, containerStatus := range pod.Status.ContainerStatuses {
 						if containerStatus.State.Waiting != nil {
-							fmt.Printf("📦 Container %s: %s - %s\n", 
-								containerStatus.Name, 
-								containerStatus.State.Waiting.Reason, 
+							fmt.Printf("📦 Container %s: %s - %s\n",
+								containerStatus.Name,
+								containerStatus.State.Waiting.Reason,
 								containerStatus.State.Waiting.Message)
 						}
 					}
@@ -430,13 +431,13 @@ func (c *Client) waitForDeployment(name, namespace string, timeout time.Duration
 		}
 
 		// Check if deployment is ready
-		isReady := deployment.Status.ReadyReplicas == deployment.Status.Replicas && 
-				   deployment.Status.Replicas > 0
-		
+		isReady := deployment.Status.ReadyReplicas == deployment.Status.Replicas &&
+			deployment.Status.Replicas > 0
+
 		if isReady {
 			fmt.Printf("✅ Deployment %s is ready!\n", name)
 		}
-		
+
 		return isReady, nil
 	})
 }
@@ -444,23 +445,23 @@ func (c *Client) waitForDeployment(name, namespace string, timeout time.Duration
 // getGVRForObject determines the GroupVersionResource for a Kubernetes object
 func (c *Client) getGVRForObject(obj *unstructured.Unstructured) (schema.GroupVersionResource, error) {
 	gvk := obj.GroupVersionKind()
-	
+
 	// Map common resources - in a real implementation, you'd use discovery client
 	resourceMap := map[string]string{
-		"Deployment":             "deployments",
-		"Service":                "services",
-		"Secret":                 "secrets",
-		"ConfigMap":              "configmaps",
-		"Ingress":                "ingresses",
+		"Deployment":              "deployments",
+		"Service":                 "services",
+		"Secret":                  "secrets",
+		"ConfigMap":               "configmaps",
+		"Ingress":                 "ingresses",
 		"HorizontalPodAutoscaler": "horizontalpodautoscalers",
-		"Namespace":              "namespaces",
+		"Namespace":               "namespaces",
 	}
-	
+
 	resource, ok := resourceMap[gvk.Kind]
 	if !ok {
 		return schema.GroupVersionResource{}, fmt.Errorf("unsupported resource kind: %s", gvk.Kind)
 	}
-	
+
 	// Handle different API groups
 	var group string
 	switch gvk.Kind {
@@ -473,7 +474,7 @@ func (c *Client) getGVRForObject(obj *unstructured.Unstructured) (schema.GroupVe
 	case "HorizontalPodAutoscaler":
 		group = "autoscaling"
 	}
-	
+
 	return schema.GroupVersionResource{
 		Group:    group,
 		Version:  gvk.Version,
@@ -599,13 +600,13 @@ func (c *Client) showRecentLogs(podName, containerName string, lines int) {
 	logOptions := &corev1.PodLogOptions{
 		TailLines: int64Ptr(int64(lines)),
 	}
-	
+
 	if containerName != "" {
 		logOptions.Container = containerName
 	}
 
 	req := c.clientset.CoreV1().Pods(c.namespace).GetLogs(podName, logOptions)
-	
+
 	logs, err := req.Stream(context.TODO())
 	if err != nil {
 		fmt.Printf("   (could not get logs: %v)\n", err)
@@ -616,10 +617,10 @@ func (c *Client) showRecentLogs(podName, containerName string, lines int) {
 	// Read logs with a small timeout
 	logData := make([]byte, 1024)
 	n, err := logs.Read(logData)
-	if err != nil && err != io.EOF {
+	if err != nil && !errors.Is(err, io.EOF) {
 		return
 	}
-	
+
 	if n > 0 {
 		logStr := string(logData[:n])
 		fmt.Printf("   📝 Last logs:\n")
@@ -639,7 +640,7 @@ func int64Ptr(i int64) *int64 {
 // DeleteManifests deletes all manifests for an application
 func (c *Client) DeleteManifests(appName string) error {
 	appDir := filepath.Join("manifests", "apps", appName)
-	
+
 	// Delete app manifests
 	if err := c.deleteManifestsFromDir(appDir); err != nil {
 		return fmt.Errorf("failed to delete app manifests: %w", err)
@@ -670,7 +671,7 @@ func (c *Client) deleteManifestsFromDir(dir string) error {
 			fmt.Printf("⚠️  Warning: Failed to delete %s: %v\n", filePath, err)
 			continue // Continue with other files
 		}
-		
+
 		fmt.Printf("🗑️  Deleted: %s\n", filePath)
 	}
 
@@ -686,7 +687,7 @@ func (c *Client) deleteManifest(filename string) error {
 
 	// Handle multiple documents in one file
 	documents := strings.Split(string(data), "---")
-	
+
 	for _, doc := range documents {
 		doc = strings.TrimSpace(doc)
 		if doc == "" {
@@ -706,7 +707,7 @@ func (c *Client) deleteYAMLDocument(data []byte) error {
 	// Decode YAML to unstructured object
 	decoder := yaml.NewDecodingSerializer(unstructured.UnstructuredJSONScheme)
 	obj := &unstructured.Unstructured{}
-	
+
 	if _, _, err := decoder.Decode(data, nil, obj); err != nil {
 		return fmt.Errorf("failed to decode YAML: %w", err)
 	}
@@ -731,22 +732,21 @@ func (c *Client) deleteYAMLDocument(data []byte) error {
 		// Namespaced resource
 		resourceClient = c.dynamicClient.Resource(gvr).Namespace(obj.GetNamespace())
 	}
-	
+
 	err = resourceClient.Delete(context.TODO(), obj.GetName(), metav1.DeleteOptions{})
-	
-	if errors.IsNotFound(err) {
+
+	if k8serrors.IsNotFound(err) {
 		// Resource already deleted, that's fine
 		return nil
 	}
-	
+
 	return err
 }
-
 
 // DeleteResourcesByApp deletes all resources for an app by label selector
 func (c *Client) DeleteResourcesByApp(appName string) error {
 	labelSelector := fmt.Sprintf("app=%s", appName)
-	
+
 	// Delete common resource types
 	resourceTypes := []struct {
 		resource string
@@ -784,11 +784,11 @@ func (c *Client) GetServiceClusterIP(serviceName, namespace string) (string, err
 	if err != nil {
 		return "", fmt.Errorf("failed to get service %s in namespace %s: %w", serviceName, namespace, err)
 	}
-	
+
 	if service.Spec.ClusterIP == "" || service.Spec.ClusterIP == "None" {
 		return "", fmt.Errorf("service %s has no ClusterIP", serviceName)
 	}
-	
+
 	return service.Spec.ClusterIP, nil
 }
 
@@ -798,7 +798,7 @@ func (c *Client) UpdateEndpointsIP(endpointsName, namespace, ip string, port int
 	if err != nil {
 		return fmt.Errorf("failed to get endpoints %s: %w", endpointsName, err)
 	}
-	
+
 	// Update the IP address
 	if len(endpoints.Subsets) > 0 && len(endpoints.Subsets[0].Addresses) > 0 {
 		endpoints.Subsets[0].Addresses[0].IP = ip
@@ -815,12 +815,12 @@ func (c *Client) UpdateEndpointsIP(endpointsName, namespace, ip string, port int
 			},
 		}
 	}
-	
+
 	_, err = c.clientset.CoreV1().Endpoints(namespace).Update(context.TODO(), endpoints, metav1.UpdateOptions{})
 	if err != nil {
 		return fmt.Errorf("failed to update endpoints %s: %w", endpointsName, err)
 	}
-	
+
 	return nil
 }
 
@@ -833,7 +833,7 @@ func (c *Client) CopyRegistrySecretsFromDefault(targetNamespace string) error {
 	if err != nil {
 		return fmt.Errorf("failed to list secrets in default namespace: %w", err)
 	}
-	
+
 	for _, secret := range secrets.Items {
 		// Create a copy in the target namespace
 		newSecret := &corev1.Secret{
@@ -845,17 +845,17 @@ func (c *Client) CopyRegistrySecretsFromDefault(targetNamespace string) error {
 			Type: secret.Type,
 			Data: secret.Data,
 		}
-		
+
 		// Try to create the secret, ignore if it already exists
 		_, err := c.clientset.CoreV1().Secrets(targetNamespace).Create(context.TODO(), newSecret, metav1.CreateOptions{})
-		if err != nil && !errors.IsAlreadyExists(err) {
+		if err != nil && !k8serrors.IsAlreadyExists(err) {
 			return fmt.Errorf("failed to copy secret %s to namespace %s: %w", secret.Name, targetNamespace, err)
 		}
-		
+
 		if err == nil {
 			fmt.Printf("📋 Copied registry secret %s to namespace %s\n", secret.Name, targetNamespace)
 		}
 	}
-	
+
 	return nil
 }

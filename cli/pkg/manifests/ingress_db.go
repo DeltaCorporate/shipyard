@@ -98,7 +98,7 @@ func (g *Generator) GenerateIngressFromDatabase() error {
 		}
 
 		ingressFile := filepath.Join(sharedDir, fmt.Sprintf("%s.yaml", baseDomain))
-		
+
 		if err := g.generateIngressFileFromDomains(ingressFile, baseDomain, domainsForBase); err != nil {
 			return fmt.Errorf("failed to generate ingress for %s: %w", baseDomain, err)
 		}
@@ -131,7 +131,7 @@ func (g *Generator) generateIngressFileFromDomains(ingressFile, baseDomain strin
 		domains.Domain
 		AppNamespace string
 	}, len(domainList))
-	
+
 	for i, domain := range domainList {
 		enhancedDomains[i] = struct {
 			domains.Domain
@@ -176,7 +176,6 @@ func (g *Generator) generateIngressFileFromDomains(ingressFile, baseDomain strin
 	return nil
 }
 
-
 // UpdateIngressFromDatabase updates ingress files based on current database state
 func (g *Generator) UpdateIngressFromDatabase(appName string) error {
 	// Create domain manager
@@ -197,7 +196,6 @@ func (g *Generator) UpdateIngressFromDatabase(appName string) error {
 	// Generate all ingress files from database
 	return g.GenerateIngressFromDatabase()
 }
-
 
 // CleanupIngressFiles removes ingress files for base domains that no longer have domains
 func (g *Generator) CleanupIngressFiles() error {

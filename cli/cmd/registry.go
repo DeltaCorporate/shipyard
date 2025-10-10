@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/spf13/cobra"
 	"github.com/shipyard/cli/pkg/registry"
+	"github.com/spf13/cobra"
 )
 
 var registryCmd = &cobra.Command{
@@ -36,7 +36,7 @@ Examples:
 		registryURL := args[0]
 		username := args[1]
 		password := args[2]
-		
+
 		isDefault, _ := cmd.Flags().GetBool("default")
 
 		if err := runRegistryAdd(registryURL, username, password, isDefault); err != nil {
@@ -63,7 +63,7 @@ var registryRemoveCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
 		registryURL := args[0]
-		
+
 		if err := runRegistryRemove(registryURL); err != nil {
 			log.Fatalf("Failed to remove registry: %v", err)
 		}
@@ -77,7 +77,7 @@ var registryDefaultCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
 		registryURL := args[0]
-		
+
 		if err := runRegistryDefault(registryURL); err != nil {
 			log.Fatalf("Failed to set default registry: %v", err)
 		}
@@ -196,19 +196,19 @@ func runRegistryInteractive() error {
 	for {
 		fmt.Println("\n🐳 Registry Management")
 		fmt.Println("===================")
-		
+
 		// Show current registries first
 		manager, err := registry.NewManager()
 		if err != nil {
 			return fmt.Errorf("failed to initialize registry manager: %w", err)
 		}
-		
+
 		registries, err := manager.ListRegistries()
 		if err != nil {
 			manager.Close()
 			return fmt.Errorf("failed to list registries: %w", err)
 		}
-		
+
 		if len(registries) > 0 {
 			fmt.Println("\nCurrent registries:")
 			for i, reg := range registries {
@@ -221,20 +221,20 @@ func runRegistryInteractive() error {
 		} else {
 			fmt.Println("\n📋 No registries configured")
 		}
-		
+
 		manager.Close()
-		
+
 		fmt.Println("\nActions:")
 		fmt.Println("  1. Add registry")
 		fmt.Println("  2. Remove registry")
 		fmt.Println("  3. Set default registry")
 		fmt.Println("  4. List registries (detailed)")
 		fmt.Println("  0. Exit")
-		
+
 		fmt.Print("\nSelect action: ")
 		var choice string
 		fmt.Scanln(&choice)
-		
+
 		switch strings.TrimSpace(choice) {
 		case "1":
 			if err := interactiveAddRegistry(); err != nil {
@@ -265,36 +265,36 @@ func runRegistryInteractive() error {
 func interactiveAddRegistry() error {
 	fmt.Println("\n📝 Add Registry")
 	fmt.Println("===============")
-	
+
 	var registryURL, username, password string
 	var setDefault string
-	
+
 	fmt.Print("Registry URL (e.g., ghcr.io, docker.io): ")
 	fmt.Scanln(&registryURL)
-	
+
 	if strings.TrimSpace(registryURL) == "" {
 		return fmt.Errorf("registry URL cannot be empty")
 	}
-	
+
 	fmt.Print("Username: ")
 	fmt.Scanln(&username)
-	
+
 	if strings.TrimSpace(username) == "" {
 		return fmt.Errorf("username cannot be empty")
 	}
-	
+
 	fmt.Print("Password/Token: ")
 	fmt.Scanln(&password)
-	
+
 	if strings.TrimSpace(password) == "" {
 		return fmt.Errorf("password/token cannot be empty")
 	}
-	
+
 	fmt.Print("Set as default? (y/N): ")
 	fmt.Scanln(&setDefault)
-	
+
 	isDefault := strings.ToLower(strings.TrimSpace(setDefault)) == "y"
-	
+
 	return runRegistryAdd(registryURL, username, password, isDefault)
 }
 
@@ -305,52 +305,52 @@ func interactiveRemoveRegistry() error {
 		return fmt.Errorf("failed to initialize registry manager: %w", err)
 	}
 	defer manager.Close()
-	
+
 	registries, err := manager.ListRegistries()
 	if err != nil {
 		return fmt.Errorf("failed to list registries: %w", err)
 	}
-	
+
 	if len(registries) == 0 {
 		fmt.Println("📋 No registries to remove")
 		return nil
 	}
-	
+
 	fmt.Println("\n🗑️  Remove Registry")
 	fmt.Println("==================")
-	
+
 	fmt.Println("Select registry to remove:")
 	for i, reg := range registries {
 		fmt.Printf("  %d. %s [%s]\n", i+1, reg.RegistryURL, reg.Username)
 	}
 	fmt.Println("  0. Cancel")
-	
+
 	fmt.Print("\nSelect: ")
 	var choice string
 	fmt.Scanln(&choice)
-	
+
 	if choice == "0" || strings.TrimSpace(choice) == "" {
 		fmt.Println("❌ Cancelled")
 		return nil
 	}
-	
+
 	index, err := strconv.Atoi(strings.TrimSpace(choice))
 	if err != nil || index < 1 || index > len(registries) {
 		return fmt.Errorf("invalid selection")
 	}
-	
+
 	selectedRegistry := registries[index-1]
-	
+
 	// Confirm removal
 	fmt.Printf("⚠️  Are you sure you want to remove %s? (y/N): ", selectedRegistry.RegistryURL)
 	var confirm string
 	fmt.Scanln(&confirm)
-	
+
 	if strings.ToLower(strings.TrimSpace(confirm)) != "y" {
 		fmt.Println("❌ Cancelled")
 		return nil
 	}
-	
+
 	return runRegistryRemove(selectedRegistry.RegistryURL)
 }
 
@@ -361,20 +361,20 @@ func interactiveSetDefault() error {
 		return fmt.Errorf("failed to initialize registry manager: %w", err)
 	}
 	defer manager.Close()
-	
+
 	registries, err := manager.ListRegistries()
 	if err != nil {
 		return fmt.Errorf("failed to list registries: %w", err)
 	}
-	
+
 	if len(registries) == 0 {
 		fmt.Println("📋 No registries available")
 		return nil
 	}
-	
+
 	fmt.Println("\n⭐ Set Default Registry")
 	fmt.Println("======================")
-	
+
 	fmt.Println("Select default registry:")
 	for i, reg := range registries {
 		defaultMarker := ""
@@ -384,27 +384,27 @@ func interactiveSetDefault() error {
 		fmt.Printf("  %d. %s [%s]%s\n", i+1, reg.RegistryURL, reg.Username, defaultMarker)
 	}
 	fmt.Println("  0. Cancel")
-	
+
 	fmt.Print("\nSelect: ")
 	var choice string
 	fmt.Scanln(&choice)
-	
+
 	if choice == "0" || strings.TrimSpace(choice) == "" {
 		fmt.Println("❌ Cancelled")
 		return nil
 	}
-	
+
 	index, err := strconv.Atoi(strings.TrimSpace(choice))
 	if err != nil || index < 1 || index > len(registries) {
 		return fmt.Errorf("invalid selection")
 	}
-	
+
 	selectedRegistry := registries[index-1]
-	
+
 	if selectedRegistry.IsDefault {
 		fmt.Printf("✅ %s is already the default registry\n", selectedRegistry.RegistryURL)
 		return nil
 	}
-	
+
 	return runRegistryDefault(selectedRegistry.RegistryURL)
 }

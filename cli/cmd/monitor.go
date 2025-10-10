@@ -10,8 +10,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/spf13/cobra"
 	"github.com/shipyard/cli/pkg/monitoring"
+	"github.com/spf13/cobra"
 	corev1 "k8s.io/api/core/v1"
 )
 
@@ -110,10 +110,10 @@ func runMonitor(appName string, interval time.Duration, alertsOnly, compact bool
 
 // MonitorDisplay handles the display of monitoring information
 type MonitorDisplay struct {
-	collector    *monitoring.Collector
-	compact      bool
-	lastUpdate   time.Time
-	appStatuses  []monitoring.AppStatus
+	collector     *monitoring.Collector
+	compact       bool
+	lastUpdate    time.Time
+	appStatuses   []monitoring.AppStatus
 	clusterStatus monitoring.ClusterStatus
 }
 
@@ -172,16 +172,16 @@ func (m *MonitorDisplay) Render() {
 
 func (m *MonitorDisplay) renderHeader() {
 	title := "┌─ Shipyard Monitor ─────────────────────────────────────────────────────┐"
-	
+
 	refreshInfo := fmt.Sprintf("Last updated: %s | Press 'q' to quit | Press 'h' for help",
 		m.lastUpdate.Format("15:04:05"))
-	
+
 	// Pad to match title width
 	padding := len(title) - len(refreshInfo) - 4
 	if padding < 0 {
 		padding = 0
 	}
-	
+
 	fmt.Printf("%s\n", title)
 	fmt.Printf("│ %s%s │\n", refreshInfo, strings.Repeat(" ", padding))
 	fmt.Println("├────────────────────────────────────────────────────────────────────────┤")
@@ -256,7 +256,7 @@ func (m *MonitorDisplay) renderCompactTable() {
 
 func (m *MonitorDisplay) renderFooter() {
 	fmt.Println("├────────────────────────────────────────────────────────────────────────┤")
-	
+
 	healthIcon := "✅"
 	if !m.clusterStatus.Healthy {
 		healthIcon = "❌"
@@ -300,12 +300,12 @@ func (m *MonitorDisplay) getAppStatuses(appName string, alertsOnly bool) ([]moni
 			fmt.Printf("Warning: failed to get status for %s: %v\n", app.Name, err)
 			continue
 		}
-		
+
 		// Filter by alerts if requested
 		if alertsOnly && status.ActiveAlerts == 0 {
 			continue
 		}
-		
+
 		statuses = append(statuses, status)
 	}
 
@@ -314,11 +314,11 @@ func (m *MonitorDisplay) getAppStatuses(appName string, alertsOnly bool) ([]moni
 
 func (m *MonitorDisplay) getAppStatus(app monitoring.App, alertsOnly bool) (monitoring.AppStatus, error) {
 	status := monitoring.AppStatus{
-		AppName: app.Name,
-		Status:  "unknown",
-		StatusIcon: "⚪",
-		Replicas: "0/0",
-		LastDeploy: "unknown",
+		AppName:      app.Name,
+		Status:       "unknown",
+		StatusIcon:   "⚪",
+		Replicas:     "0/0",
+		LastDeploy:   "unknown",
 		ActiveAlerts: 0,
 	}
 
@@ -369,7 +369,7 @@ func (m *MonitorDisplay) getAppStatus(app monitoring.App, alertsOnly bool) (moni
 	alertCount, err := m.getActiveAlertsCount(app.ID)
 	if err == nil {
 		status.ActiveAlerts = alertCount
-		
+
 		// Update status based on alerts
 		if alertCount > 0 && status.Status == "healthy" {
 			status.Status = "warning"

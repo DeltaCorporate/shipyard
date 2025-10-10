@@ -7,12 +7,11 @@ import (
 	"os"
 	"strings"
 
-	"github.com/spf13/cobra"
-	"github.com/shipyard/cli/pkg/manifests"
 	"github.com/shipyard/cli/pkg/k8s"
+	"github.com/shipyard/cli/pkg/manifests"
 	versionpkg "github.com/shipyard/cli/pkg/version"
+	"github.com/spf13/cobra"
 )
-
 
 var deployCmd = &cobra.Command{
 	Use:   "deploy",
@@ -35,7 +34,7 @@ You'll be prompted to select which registry secrets to use.`,
 func runDeploy() error {
 	// Check for updates (non-blocking)
 	go versionpkg.NotifyIfUpdateAvailable(versionpkg.Current)
-	
+
 	fmt.Println("🚀 Starting deployment...")
 
 	// 1. Parse paas.yaml configuration
@@ -63,9 +62,9 @@ func runDeploy() error {
 
 	// 3. Generate manifests for the application with version tracking
 	generator := manifests.NewGeneratorWithVersion(config, deployVersion)
-	
+
 	fmt.Printf("📦 Generating manifests for app: %s (version: %s)\n", config.App.Name, deployVersion.Version)
-	
+
 	if err := generator.GenerateAppManifests(); err != nil {
 		// Mark deployment as failed
 		versionManager.UpdateVersionStatus(deployVersion.Version, "failed")
@@ -93,7 +92,7 @@ func runDeploy() error {
 	if err := client.ApplyManifestsWithNamespace(config.App.Name, config.App.GetNamespace()); err != nil {
 		// Mark deployment as failed
 		versionManager.UpdateVersionStatus(deployVersion.Version, "failed")
-		
+
 		// Try to get some diagnostic information
 		fmt.Println("\n🔍 Diagnostic information:")
 		if pods, podErr := client.GetPods(config.App.Name); podErr == nil {
@@ -108,7 +107,7 @@ func runDeploy() error {
 				}
 			}
 		}
-		
+
 		return fmt.Errorf("failed to apply manifests: %w", err)
 	}
 
@@ -127,16 +126,15 @@ func runDeploy() error {
 		}
 	}
 
-
 	fmt.Printf("✅ Deployment successful!\n")
 	fmt.Printf("   App: %s\n", config.App.Name)
 	fmt.Printf("   Version: %s\n", deployVersion.Version)
 	fmt.Printf("   Image: %s\n", config.App.Image)
-	
+
 	// Offer to show logs
 	fmt.Printf("\n💡 To follow logs, run: shipyard logs %s -f\n", config.App.Name)
 	fmt.Printf("💡 To check status, run: shipyard status\n")
-	
+
 	return nil
 }
 
@@ -146,22 +144,22 @@ func validateAndConfirmDNSNames(config *manifests.Config) error {
 	originalName := config.App.Name
 	// TODO: Add DNS validation instead of normalization
 	_ = originalName // prevent unused variable warning
-	
+
 	changes := []string{}
 	// DNS validation would go here
-	
+
 	// Check namespace if specified
 	if config.App.Namespace != "" {
 		originalNamespace := config.App.Namespace
 		// TODO: Add DNS validation for namespace
 		_ = originalNamespace // prevent unused variable warning
 	}
-	
+
 	// If no changes needed, continue
 	if len(changes) == 0 {
 		return nil
 	}
-	
+
 	// Show proposed changes and ask for confirmation
 	fmt.Println("⚠️  Les noms suivants ne sont pas compatibles DNS-1035 et seront modifiés:")
 	for _, change := range changes {
@@ -171,23 +169,21 @@ func validateAndConfirmDNSNames(config *manifests.Config) error {
 	fmt.Println("   - Uniquement lettres minuscules, chiffres et tirets (-)")
 	fmt.Println("   - Doit commencer par une lettre")
 	fmt.Println("   - Doit finir par une lettre ou un chiffre")
-	
+
 	fmt.Print("\n❓ Continuer avec ces modifications ? (y/N): ")
 	reader := bufio.NewReader(os.Stdin)
 	response, err := reader.ReadString('\n')
 	if err != nil {
 		return fmt.Errorf("failed to read input: %w", err)
 	}
-	
+
 	response = strings.ToLower(strings.TrimSpace(response))
 	if response != "y" && response != "yes" && response != "oui" {
 		fmt.Println("❌ Déploiement annulé")
 		fmt.Println("💡 Modifiez votre paas.yaml pour utiliser des noms compatibles DNS")
 		return fmt.Errorf("user cancelled deployment due to DNS name changes")
 	}
-	
+
 	fmt.Println("✅ Modifications acceptées, déploiement en cours...")
 	return nil
 }
-
-

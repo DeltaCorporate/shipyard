@@ -15,9 +15,9 @@ import (
 )
 
 var (
-	forceUpgrade  bool
-	skipConfirm   bool
-	internalMode  bool
+	forceUpgrade bool
+	skipConfirm  bool
+	internalMode bool
 )
 
 var upgradeCmd = &cobra.Command{
@@ -121,7 +121,7 @@ func getCurrentVersion() string {
 func getLatestVersion() (string, error) {
 	// GitHub API to get latest release
 	url := "https://api.github.com/repos/CodeAlchemyFr/shipyard/releases/latest"
-	
+
 	resp, err := http.Get(url)
 	if err != nil {
 		return "", err
@@ -155,9 +155,10 @@ func detectPlatform() string {
 
 	// Map Go arch to our naming
 	arch := goarch
-	if goarch == "amd64" {
+	switch goarch {
+	case "amd64":
 		arch = "amd64"
-	} else if goarch == "arm64" {
+	case "arm64":
 		arch = "arm64"
 	}
 
@@ -252,7 +253,7 @@ func replaceExecutable(newFile, targetPath string) error {
 func createAndRunWrapperScript(newBinary, targetPath, version string) error {
 	// Create temporary script
 	scriptContent := createUpgradeScript(newBinary, targetPath, version)
-	
+
 	scriptPath := filepath.Join(os.TempDir(), "shipyard-upgrade.sh")
 	if err := os.WriteFile(scriptPath, []byte(scriptContent), 0755); err != nil {
 		return fmt.Errorf("failed to create upgrade script: %w", err)
@@ -263,7 +264,7 @@ func createAndRunWrapperScript(newBinary, targetPath, version string) error {
 	cmd := exec.Command("bash", scriptPath)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	
+
 	return cmd.Run()
 }
 

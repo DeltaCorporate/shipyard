@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
 	"github.com/shipyard/cli/pkg/manifests"
+	"github.com/spf13/cobra"
 )
 
 var (
@@ -52,13 +52,13 @@ func runReleases() error {
 	fmt.Printf("📋 Deployment History for %s:\n\n", config.App.Name)
 
 	// Table header
-	fmt.Printf("┌%-12s┬%-20s┬%-15s┬%-10s┬%-20s┬%-15s┐\n", 
-		strings.Repeat("─", 12), strings.Repeat("─", 20), strings.Repeat("─", 15), 
+	fmt.Printf("┌%-12s┬%-20s┬%-15s┬%-10s┬%-20s┬%-15s┐\n",
+		strings.Repeat("─", 12), strings.Repeat("─", 20), strings.Repeat("─", 15),
 		strings.Repeat("─", 10), strings.Repeat("─", 20), strings.Repeat("─", 15))
-	fmt.Printf("│%-12s│%-20s│%-15s│%-10s│%-20s│%-15s│\n", 
+	fmt.Printf("│%-12s│%-20s│%-15s│%-10s│%-20s│%-15s│\n",
 		"VERSION", "IMAGE TAG", "STATUS", "AGE", "DEPLOYED AT", "ROLLBACK FROM")
-	fmt.Printf("├%-12s┼%-20s┼%-15s┼%-10s┼%-20s┼%-15s┤\n", 
-		strings.Repeat("─", 12), strings.Repeat("─", 20), strings.Repeat("─", 15), 
+	fmt.Printf("├%-12s┼%-20s┼%-15s┼%-10s┼%-20s┼%-15s┤\n",
+		strings.Repeat("─", 12), strings.Repeat("─", 20), strings.Repeat("─", 15),
 		strings.Repeat("─", 10), strings.Repeat("─", 20), strings.Repeat("─", 15))
 
 	// Current deployment indicator
@@ -66,19 +66,19 @@ func runReleases() error {
 		statusIcon := getStatusIcon(version.Status)
 		age := formatAge(time.Since(version.Timestamp))
 		deployedAt := version.Timestamp.Format("2006-01-02 15:04")
-		
+
 		// Truncate long image tags
 		imageTag := version.ImageTag
 		if len(imageTag) > 18 {
 			imageTag = imageTag[:15] + "..."
 		}
-		
+
 		// Current deployment marker
 		currentMarker := ""
 		if i == 0 && version.Status == "success" {
 			currentMarker = " (current)"
 		}
-		
+
 		rollbackFrom := ""
 		if version.RollbackTo != "" {
 			rollbackFrom = version.RollbackTo
@@ -87,17 +87,17 @@ func runReleases() error {
 			}
 		}
 
-		fmt.Printf("│%-12s│%-20s│%-15s│%-10s│%-20s│%-15s│\n", 
-			version.Version + currentMarker, 
-			imageTag, 
-			statusIcon + " " + version.Status, 
-			age, 
+		fmt.Printf("│%-12s│%-20s│%-15s│%-10s│%-20s│%-15s│\n",
+			version.Version+currentMarker,
+			imageTag,
+			statusIcon+" "+version.Status,
+			age,
 			deployedAt,
 			rollbackFrom)
 	}
 
-	fmt.Printf("└%-12s┴%-20s┴%-15s┴%-10s┴%-20s┴%-15s┘\n", 
-		strings.Repeat("─", 12), strings.Repeat("─", 20), strings.Repeat("─", 15), 
+	fmt.Printf("└%-12s┴%-20s┴%-15s┴%-10s┴%-20s┴%-15s┘\n",
+		strings.Repeat("─", 12), strings.Repeat("─", 20), strings.Repeat("─", 15),
 		strings.Repeat("─", 10), strings.Repeat("─", 20), strings.Repeat("─", 15))
 
 	fmt.Printf("\n💡 Usage:\n")

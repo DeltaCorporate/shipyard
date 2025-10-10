@@ -12,18 +12,18 @@ import (
 
 // DeploymentVersion represents a deployment version (keeping same struct)
 type DeploymentVersion struct {
-	ID          int64             `json:"id"`
-	Version     string            `json:"version"`
-	Image       string            `json:"image"`
-	ImageTag    string            `json:"image_tag"`
-	ImageHash   string            `json:"image_hash"`
-	Timestamp   time.Time         `json:"timestamp"`
-	Config      *Config           `json:"config"`
-	ConfigHash  string            `json:"config_hash"`
-	Status      string            `json:"status"` // pending, success, failed
-	RollbackTo  string            `json:"rollback_to,omitempty"`
-	CompletedAt *time.Time        `json:"completed_at,omitempty"`
-	ErrorMessage string           `json:"error_message,omitempty"`
+	ID           int64      `json:"id"`
+	Version      string     `json:"version"`
+	Image        string     `json:"image"`
+	ImageTag     string     `json:"image_tag"`
+	ImageHash    string     `json:"image_hash"`
+	Timestamp    time.Time  `json:"timestamp"`
+	Config       *Config    `json:"config"`
+	ConfigHash   string     `json:"config_hash"`
+	Status       string     `json:"status"` // pending, success, failed
+	RollbackTo   string     `json:"rollback_to,omitempty"`
+	CompletedAt  *time.Time `json:"completed_at,omitempty"`
+	ErrorMessage string     `json:"error_message,omitempty"`
 }
 
 // VersionGenerator is a function that generates a version string
@@ -61,19 +61,19 @@ func (vm *VersionManager) GenerateVersion(config *Config) (*DeploymentVersion, e
 	// Generate version using the version generator
 	now := time.Now()
 	version := vm.versionGenerator()
-	
+
 	// Extract image tag from image
 	imageTag := extractImageTag(config.App.Image)
-	
+
 	// Generate image hash (simplified - in real use, would fetch from registry)
 	imageHash := vm.generateImageHash(config.App.Image)
-	
+
 	// Generate config hash
 	configHash, err := vm.generateConfigHash(config)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate config hash: %w", err)
 	}
-	
+
 	deployVersion := &DeploymentVersion{
 		Version:    version,
 		Image:      config.App.Image,
@@ -84,7 +84,7 @@ func (vm *VersionManager) GenerateVersion(config *Config) (*DeploymentVersion, e
 		ConfigHash: configHash,
 		Status:     "pending",
 	}
-	
+
 	return deployVersion, nil
 }
 
@@ -213,7 +213,7 @@ func (vm *VersionManager) LoadVersionHistory() ([]*DeploymentVersion, error) {
 // UpdateVersionStatus updates the status of a deployment version
 func (vm *VersionManager) UpdateVersionStatus(version, status string) error {
 	now := time.Now()
-	
+
 	query := `
 		UPDATE deployments 
 		SET status = ?, completed_at = ?
@@ -381,7 +381,7 @@ func (vm *VersionManager) ListVersions(limit int) ([]*DeploymentVersion, error) 
 		FROM deployment_history 
 		WHERE app_name = ?
 		ORDER BY deployed_at DESC`
-	
+
 	if limit > 0 {
 		query += fmt.Sprintf(" LIMIT %d", limit)
 	}
@@ -458,13 +458,13 @@ func (vm *VersionManager) generateImageHash(image string) string {
 func (vm *VersionManager) generateConfigHash(config *Config) (string, error) {
 	// Create a copy without dynamic fields
 	configCopy := *config
-	
+
 	// Convert to JSON for consistent hashing
 	data, err := json.Marshal(configCopy)
 	if err != nil {
 		return "", err
 	}
-	
+
 	hash := sha256.Sum256(data)
 	return fmt.Sprintf("%x", hash)[:12], nil
 }
@@ -514,10 +514,10 @@ func (vm *VersionManager) DeleteApp() error {
 
 	// Delete related records (foreign keys should handle this, but being explicit)
 	tables := []string{
-		"deployments", 
-		"domains", 
-		"metrics", 
-		"health_checks", 
+		"deployments",
+		"domains",
+		"metrics",
+		"health_checks",
 		"events",
 	}
 
