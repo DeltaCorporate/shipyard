@@ -11,9 +11,51 @@ Shipyard is a modern Platform-as-a-Service (PaaS) built on top of Kubernetes, de
 - **📊 Built-in monitoring** and logging
 - **🔄 Easy rollbacks** with deployment history
 - **⚙️ Flexible service types** (ClusterIP, NodePort) 
-- **🎨 Web UI** for paas.yaml generation with real-time preview
+- **🎨 Web Dashboard** for application management with real-time metrics
+- **📡 REST API** for integration and automation
 
 ## 🚀 Quick Start
+
+### Development Setup
+
+Use the Makefile to quickly start the development environment:
+
+```bash
+# Start both API and Web app
+make dev
+
+# In another terminal, view API logs
+make api-logs
+
+# Stop everything
+make dev-stop
+```
+
+**Available Commands:**
+```bash
+make help              # Show all available commands
+
+# Development
+make dev               # Start API + Web (development mode)
+make dev-stop          # Stop all servers
+
+# API
+make api-start         # Start API server
+make api-stop          # Stop API server
+make api-logs          # View API logs
+make api-restart       # Restart API
+
+# Web App
+make web-dev           # Start web dev server
+make web-build         # Build for production
+
+# CLI & Testing
+make build             # Build CLI
+make test              # Run tests
+make lint              # Run linter
+```
+
+## 🎯 Usage
 
 ### Installation
 

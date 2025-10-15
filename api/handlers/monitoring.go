@@ -112,13 +112,38 @@ func (h *MonitoringHandler) GetSummary(w http.ResponseWriter, r *http.Request) {
 		deployRows.Close()
 	}
 
+	// Calculate cluster-wide resource usage
+	var totalCPU, totalMemory float64
+	var cpuCount, memoryCount int
+	for _, app := range apps {
+		if app.CPUUsage > 0 {
+			totalCPU += app.CPUUsage
+			cpuCount++
+		}
+		if app.MemoryUsage > 0 {
+			totalMemory += app.MemoryUsage
+			memoryCount++
+		}
+	}
+
+	clusterCPUUsage := 0.0
+	clusterMemoryUsage := 0.0
+	if cpuCount > 0 {
+		clusterCPUUsage = totalCPU / float64(cpuCount)
+	}
+	if memoryCount > 0 {
+		clusterMemoryUsage = totalMemory / float64(memoryCount)
+	}
+
 	response := models.MonitoringSummary{
-		TotalApps:        len(apps),
-		RunningPods:      totalPods,
-		ActiveAlerts:     len(recentAlerts),
-		DeploymentsToday: deploymentsToday,
-		Apps:             apps,
-		RecentAlerts:     recentAlerts,
+		TotalApps:          len(apps),
+		RunningPods:        totalPods,
+		ActiveAlerts:       len(recentAlerts),
+		DeploymentsToday:   deploymentsToday,
+		ClusterCPUUsage:    clusterCPUUsage,
+		ClusterMemoryUsage: clusterMemoryUsage,
+		Apps:               apps,
+		RecentAlerts:       recentAlerts,
 	}
 
 	respondJSON(w, response, http.StatusOK)
@@ -126,17 +151,31 @@ func (h *MonitoringHandler) GetSummary(w http.ResponseWriter, r *http.Request) {
 
 // StreamMetrics streams real-time metrics using Server-Sent Events
 func (h *MonitoringHandler) StreamMetrics(w http.ResponseWriter, r *http.Request) {
+	// Try to get the underlying flusher
+	// Some middleware wraps the ResponseWriter, we need to unwrap it
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		// Try to unwrap if it's wrapped by middleware
+		if unwrapped, ok := w.(interface{ Unwrap() http.ResponseWriter }); ok {
+			if f, ok := unwrapped.Unwrap().(http.Flusher); ok {
+				flusher = f
+				ok = true
+			}
+		}
+	}
+
+	if !ok {
+		// Log the actual type for debugging
+		fmt.Printf("SSE Error: ResponseWriter type is %T, does not support Flusher\n", w)
+		respondError(w, "Streaming not supported", http.StatusInternalServerError)
+		return
+	}
+
 	// Set headers for SSE
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
-
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		respondError(w, "Streaming not supported", http.StatusInternalServerError)
-		return
-	}
 
 	// Create a ticker for periodic updates
 	ticker := time.NewTicker(5 * time.Second)

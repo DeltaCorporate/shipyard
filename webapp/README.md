@@ -1,186 +1,229 @@
-# 🎨 Shipyard Web Interface
+# Shipyard Web Dashboard
 
-A modern web interface for generating Shipyard `paas.yaml` configuration files with real-time preview and intuitive controls.
+Modern web interface for managing Kubernetes applications deployed via Shipyard PaaS.
 
-## ✨ Features
+## Features
 
-- **🎯 Visual Configuration**: Configure all paas.yaml options through an intuitive web interface
-- **⚡ Real-time Preview**: See your YAML file update automatically as you make changes
-- **🌐 Service Configuration**: Choose between ClusterIP (internal) or NodePort (external) service types
-- **📧 Environment Management**: Add environment variables manually or upload from .env files
-- **🔧 Resource & Scaling**: Configure CPU, memory, and autoscaling settings
-- **🔒 Health Checks**: Set up liveness and readiness probes
-- **🌍 Domain Management**: Add multiple domains with automatic SSL certificate generation
-- **📋 Export Options**: Copy to clipboard or download as paas.yaml file
+- 📊 **Real-time Dashboard** - Live metrics and application status
+- 🚀 **Application Management** - View, deploy, and monitor applications
+- 📈 **Monitoring** - Real-time metrics with Server-Sent Events (SSE)
+- 🔔 **Alerts** - Active alerts management and notifications
+- 📱 **Responsive Design** - Works on desktop and mobile
+- 🎨 **Modern UI** - Built with Next.js, Tailwind CSS, and shadcn/ui
 
-## 🚀 Quick Start
+## Prerequisites
 
-### Development
+- Node.js 18+ or Bun
+- Shipyard API running (default: http://localhost:8080)
+
+## Getting Started
+
+### 1. Install Dependencies
 
 ```bash
-# Install dependencies
 npm install
+# or
+bun install
+```
 
-# Start development server
+### 2. Configure API URL
+
+Create a `.env.local` file:
+
+```bash
+cp .env.example .env.local
+```
+
+Edit `.env.local`:
+
+```env
+NEXT_PUBLIC_API_URL=http://localhost:8080
+```
+
+### 3. Run Development Server
+
+```bash
+npm run dev
+# or
+bun dev
+```
+
+Open [http://localhost:3000](http://localhost:3000) in your browser.
+
+## Pages
+
+### Dashboard (`/`)
+- Overview of all applications
+- Real-time statistics
+- Recent applications and alerts
+- Quick action buttons
+
+### Applications (`/apps`)
+- List all deployed applications
+- Search and filter
+- Status monitoring
+- Navigate to details
+
+### Application Details (`/apps/[name]`)
+- Detailed application information
+- Real-time metrics (CPU, memory, pods)
+- Health check status
+- Configuration details
+- Environment variables and domains
+
+### Monitoring (`/monitoring`)
+- Real-time monitoring dashboard
+- Live updates via SSE
+- Cluster resource usage
+- Active alerts management
+- All applications status
+
+### Deploy (`/deploy`)
+- Upload paas.yaml configuration
+- Paste YAML content directly
+- Example configurations
+- Deployment status
+
+## Project Structure
+
+```
+webapp/
+├── app/
+│   ├── page.tsx              # Dashboard home
+│   ├── layout.tsx            # Root layout
+│   ├── apps/
+│   │   ├── page.tsx          # Applications list
+│   │   └── [name]/
+│   │       └── page.tsx      # Application details
+│   ├── monitoring/
+│   │   └── page.tsx          # Monitoring dashboard
+│   └── deploy/
+│       └── page.tsx          # Deploy interface
+├── components/
+│   └── ui/                   # UI components (shadcn/ui)
+├── lib/
+│   ├── api.ts               # API client
+│   ├── types.ts             # TypeScript types
+│   └── utils.ts             # Utility functions
+└── public/                   # Static assets
+```
+
+## API Integration
+
+The dashboard connects to the Shipyard API for:
+
+- **GET /api/health** - API health check
+- **GET /api/apps** - List applications
+- **GET /api/apps/:name** - Application details
+- **GET /api/apps/:name/metrics** - Application metrics
+- **GET /api/apps/:name/health** - Health checks
+- **GET /api/monitoring/summary** - Dashboard summary
+- **GET /api/monitoring/stream** - SSE real-time updates
+- **GET /api/alerts** - Active alerts
+- **POST /api/alerts/:id/resolve** - Resolve alert
+- **POST /api/alerts/:id/acknowledge** - Acknowledge alert
+
+## Technologies
+
+- **Framework**: [Next.js 15](https://nextjs.org/) with App Router
+- **Language**: TypeScript
+- **Styling**: [Tailwind CSS](https://tailwindcss.com/)
+- **UI Components**: [shadcn/ui](https://ui.shadcn.com/)
+- **Icons**: [Lucide React](https://lucide.dev/)
+- **Charts**: [Recharts](https://recharts.org/)
+- **Real-time**: Server-Sent Events (SSE)
+
+## Development
+
+### Run Development Server
+
+```bash
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) to access the interface.
-
-### Production Build
+### Build for Production
 
 ```bash
-# Build for production
 npm run build
-
-# Start production server
-npm start
 ```
 
-## 🛠️ Interface Guide
-
-### Application Configuration
-
-1. **App Name**: Set your application name
-2. **Docker Image**: 
-   - Select from popular registries (GitHub, Docker Hub, GitLab, etc.)
-   - Or enter a custom registry URL
-   - Image field auto-updates based on registry selection
-3. **Port**: Set the port your application exposes
-
-### Service Configuration
-
-Choose how your application should be accessible:
-
-- **🔒 ClusterIP**: Internal access only (within Kubernetes cluster)
-- **🌐 NodePort**: External access via specific port (30000-32767)
-
-### Resource Management
-
-- **CPU**: Set CPU limits (100m, 500m, 1, 2, etc.)
-- **Memory**: Set memory limits (128Mi, 512Mi, 1Gi, etc.)
-- **Scaling**: Configure min/max replicas and CPU target
-
-### Environment Variables
-
-- **Manual Entry**: Add key-value pairs directly
-- **File Upload**: Upload `.env` files for bulk import
-- **Dynamic Management**: Add/remove variables as needed
-
-### Domain & SSL
-
-- **Domain Management**: Add multiple domains
-- **Automatic SSL**: SSL certificates generated automatically via Let's Encrypt
-- **DNS Configuration**: Each domain gets proper ingress routing
-
-### Health Checks
-
-- **Liveness Probe**: Endpoint to check if app is running
-- **Readiness Probe**: Endpoint to check if app is ready to receive traffic
-
-## 📋 Generated Configuration
-
-The interface generates a complete `paas.yaml` file:
-
-```yaml
-app:
-  name: my-app
-  image: ghcr.io/user/my-app:latest
-  port: 3000
-
-service:
-  type: ClusterIP  # or NodePort with externalPort
-
-resources:
-  cpu: 500m
-  memory: 512Mi
-
-scaling:
-  min: 2
-  max: 10
-  target_cpu: 70
-
-env:
-  NODE_ENV: production
-  API_URL: https://api.example.com
-
-domains:
-  - my-app.example.com
-
-health:
-  liveness:
-    path: /health
-  readiness:
-    path: /ready
-```
-
-## 🎯 Usage Tips
-
-1. **Start with basics**: Configure app name, image, and port first
-2. **Service type**: Choose ClusterIP for internal services, NodePort for external access
-3. **Resources**: Start with conservative values (100m CPU, 128Mi memory)
-4. **Scaling**: Set reasonable min/max based on expected load
-5. **Domains**: Add domains after configuring basic app settings
-6. **Environment**: Use .env upload for bulk environment variables
-
-## 🔧 Technical Details
-
-### Built With
-
-- **Next.js 14**: React framework with App Router
-- **TypeScript**: Type-safe development
-- **Tailwind CSS**: Utility-first CSS framework  
-- **shadcn/ui**: Modern component library
-- **Lucide Icons**: Beautiful icon set
-
-### Architecture
-
-- **Real-time Generation**: Uses React hooks (`useEffect`) to update YAML on every change
-- **Template-based**: YAML generation using JavaScript template literals
-- **Responsive Design**: Works on desktop and mobile devices
-- **Type Safety**: Full TypeScript coverage for configuration objects
-
-## 🚀 Deployment
-
-### Using Shipyard
-
-Create a `paas.yaml` for the web interface itself:
-
-```yaml
-app:
-  name: shipyard-webapp
-  image: node:18-alpine
-  port: 3000
-
-service:
-  type: ClusterIP
-
-resources:
-  cpu: 100m
-  memory: 256Mi
-
-domains:
-  - shipyard-ui.example.com
-```
-
-### Docker Deployment
+### Start Production Server
 
 ```bash
-# Build Docker image
-docker build -t shipyard-webapp .
-
-# Run container
-docker run -p 3000:3000 shipyard-webapp
+npm run start
 ```
 
-## 🤝 Contributing
+## Environment Variables
 
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Test the interface thoroughly
-5. Submit a pull request
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `NEXT_PUBLIC_API_URL` | Shipyard API URL | `http://localhost:8080` |
 
-## 📄 License
+## Features in Detail
 
-Part of the Shipyard project - MIT License
+### Real-time Updates
+
+The monitoring page uses Server-Sent Events (SSE) to receive live updates from the API:
+
+```typescript
+const eventSource = api.createMonitoringStream()
+eventSource.onmessage = (event) => {
+  const data = JSON.parse(event.data)
+  // Update UI with real-time data
+}
+```
+
+### Responsive Design
+
+All pages are fully responsive and work on:
+- Desktop (1920px+)
+- Laptop (1280px+)
+- Tablet (768px+)
+- Mobile (375px+)
+
+### Dark Mode
+
+The UI supports dark mode through Tailwind CSS classes.
+
+## Deployment
+
+### Docker
+
+```dockerfile
+FROM node:20-alpine AS base
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+FROM node:20-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV production
+COPY --from=base /app/public ./public
+COPY --from=base /app/.next/standalone ./
+COPY --from=base /app/.next/static ./.next/static
+
+EXPOSE 3000
+ENV PORT 3000
+CMD ["node", "server.js"]
+```
+
+### Environment Setup
+
+For production, set the API URL:
+
+```bash
+NEXT_PUBLIC_API_URL=https://api.shipyard.example.com
+```
+
+## Contributing
+
+1. Follow the existing code style
+2. Use TypeScript for type safety
+3. Follow React best practices
+4. Test all features before submitting
+
+## License
+
+Part of the Shipyard project.

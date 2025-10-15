@@ -13,6 +13,34 @@ RESTful API backend for Shipyard web dashboard. Built with Go, exposes monitorin
 
 ## Quick Start
 
+### Option 1: Using Scripts (Recommandé)
+
+```bash
+# Démarrer l'API avec logs
+./start-api.sh
+
+# Voir les logs en temps réel (dans un autre terminal)
+./logs-api.sh
+
+# Arrêter l'API
+./stop-api.sh
+```
+
+### Option 2: Utiliser le binaire directement
+
+```bash
+# Démarrer l'API
+./shipyard-api
+
+# Avec port personnalisé
+./shipyard-api -port 9000
+
+# Avec base de données personnalisée
+./shipyard-api -db /path/to/shipyard.db
+```
+
+### Option 3: Compiler et exécuter avec Go
+
 ```bash
 # Download dependencies
 go mod download
@@ -20,14 +48,21 @@ go mod download
 # Run the API server
 go run main.go
 
-# With custom port
-go run main.go -port 8080
-
-# With custom database path
-go run main.go -db /path/to/shipyard.db
+# Build binary
+go build -o shipyard-api .
 ```
 
 The API will be available at `http://localhost:8080`
+
+### Vérifier que l'API fonctionne
+
+```bash
+# Test health endpoint
+curl http://localhost:8080/api/health
+
+# Test apps endpoint
+curl http://localhost:8080/api/apps
+```
 
 ## API Endpoints
 

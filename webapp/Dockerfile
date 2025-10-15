@@ -14,7 +14,7 @@ RUN bun install --frozen-lockfile
 COPY . .
 
 # Variables d'environnement pour le build (Next.js)
-ARG NEXT_PUBLIC_API_URL=https://api.shunt-app.com/v1
+ARG NEXT_PUBLIC_API_URL=https:/server.shipyard.com/v1
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 
 # Construire l'application
