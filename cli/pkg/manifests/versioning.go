@@ -312,7 +312,8 @@ func (vm *VersionManager) GetLatestSuccessfulVersion() (*DeploymentVersion, erro
 	return &version, nil
 }
 
-// GetVersionByIdentifier returns a version by version string or image tag
+// GetVersionByIdentifier returns a version by version string or image tag. Several versions
+// can have the same tag: one that worked comes first.
 func (vm *VersionManager) GetVersionByIdentifier(identifier string) (*DeploymentVersion, error) {
 	query := `
 		SELECT 
@@ -321,7 +322,7 @@ func (vm *VersionManager) GetVersionByIdentifier(identifier string) (*Deployment
 			deployed_at, completed_at, error_message
 		FROM deployment_history 
 		WHERE app_name = ? AND (version = ? OR image_tag = ?)
-		ORDER BY id DESC
+		ORDER BY status = 'success' DESC, id DESC
 		LIMIT 1`
 
 	var version DeploymentVersion
@@ -374,13 +375,22 @@ func (vm *VersionManager) GetVersionByIdentifier(identifier string) (*Deployment
 
 // ListVersions returns formatted version history
 func (vm *VersionManager) ListVersions(limit int) ([]*DeploymentVersion, error) {
+	return vm.listVersions("", limit)
+}
+
+// ListSuccessfulVersions returns the versions that worked, newest first
+func (vm *VersionManager) ListSuccessfulVersions(limit int) ([]*DeploymentVersion, error) {
+	return vm.listVersions(" AND status = 'success'", limit)
+}
+
+func (vm *VersionManager) listVersions(condition string, limit int) ([]*DeploymentVersion, error) {
 	query := `
 		SELECT 
 			id, version, image, image_tag, image_hash,
 			config_json, config_hash, status, rollback_to_version,
 			deployed_at, completed_at, error_message
 		FROM deployment_history 
-		WHERE app_name = ?
+		WHERE app_name = ?` + condition + `
 		ORDER BY id DESC`
 
 	if limit > 0 {

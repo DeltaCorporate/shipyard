@@ -39,8 +39,9 @@ The deploy command requires a `paas.yaml` file in the current directory. See [Co
    - `manifests/apps/{app-name}/registry-secret.yaml` (if needed)
 5. **Updates** the ingress of the app (if domains configured)
 6. **Applies** manifests to Kubernetes cluster
-7. **Tracks** deployment in local database
-8. **Reports** deployment status
+7. **Waits** until every replica runs the new version, 5 minutes at most
+8. **Tracks** deployment in local database
+9. **Reports** deployment status
 
 ## Examples
 
@@ -146,7 +147,7 @@ Creates a ClusterIP service exposing your application internally.
 
 ### Secrets Manifest
 
-Base64-encoded secrets from your `paas.yaml` configuration.
+Base64-encoded secrets from your `paas.yaml` configuration. When one changes, the deploy restarts the app so that it reads the new value.
 
 ### Registry Secret Manifest
 
@@ -193,17 +194,27 @@ shipyard registry add ghcr.io username token
 ### Kubernetes Errors
 
 ```bash
-Error: failed to apply manifests: connection refused
+Deploy failed: failed to apply app manifests: connection refused
 ```
 Solution: Check Kubernetes cluster connection:
 ```bash
 kubectl cluster-info
 ```
 
-```bash
-Error: failed to create deployment: insufficient resources
+### The New Version Does Not Start
+
 ```
-Solution: Reduce resource requests or scale down other applications.
+Deploy failed: deployment failed to become ready: ImagePullBackOff: Back-off pulling image "myapp:v2"
+   Pod: web-app-7d4b8c9f-xyz
+   The previous version still answers. To cancel this one, run: shipyard rollback
+```
+
+`shipyard deploy` exits with code 1 when:
+- the image cannot be pulled, or the container cannot be created, for a minute
+- the app stopped 3 times. Its last logs are shown
+- the new version is not ready after 5 minutes, for example because its readiness check fails or no server has enough memory
+
+Kubernetes keeps trying after a failure. Deploy a fixed version, or go back to one that worked with `shipyard rollback`.
 
 ## Deployment States
 
@@ -211,7 +222,7 @@ Solution: Reduce resource requests or scale down other applications.
 |-------|-------------|
 | `pending` | Deployment started but not yet completed |
 | `success` | Deployment completed successfully |
-| `failed` | Deployment failed (check logs) |
+| `failed` | Deployment failed. It is not offered by `shipyard rollback` |
 
 Failed deployments can be rolled back:
 ```bash

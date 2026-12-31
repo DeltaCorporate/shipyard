@@ -121,7 +121,7 @@ func runRollback(targetIdentifier string) error {
 	if err := client.ApplyManifests(config.App.Name, config.App.GetDNSName(), config.App.GetNamespace()); err != nil {
 		// Mark rollback as failed
 		newVersionManager.UpdateVersionStatus(rollbackVersion.Version, "failed")
-		return fmt.Errorf("failed to apply rollback manifests: %w", err)
+		return err
 	}
 
 	// Mark rollback as successful
@@ -153,7 +153,7 @@ func runRollbackInteractive() error {
 	versionManager := manifests.NewVersionManager(config.App.Name)
 
 	// Get deployment history
-	versionPointers, err := versionManager.ListVersions(10) // Get last 10 versions
+	versionPointers, err := versionManager.ListSuccessfulVersions(10)
 	if err != nil {
 		return fmt.Errorf("failed to get deployment history: %w", err)
 	}

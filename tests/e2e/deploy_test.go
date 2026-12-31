@@ -122,9 +122,8 @@ func TestRedeployAndRollback(t *testing.T) {
 
 	u.app(name, whoami(name, imageV2, 80, ""))
 	u.mustDeploy(dir)
-	intermittentBug(t, "SHIP-12", "is not finished", expectRolledOut(name, name))
+	check(t, expectRolledOut(name, name))
 	check(t, expectImage(name, name, imageV2))
-	check(t, eventually(time.Minute, func() error { return expectRolledOut(name, name) }))
 
 	if _, err := u.shipyard(dir, 2*time.Minute, "rollback", "v1.10.2"); err != nil {
 		t.Fatal(err)
@@ -132,27 +131,45 @@ func TestRedeployAndRollback(t *testing.T) {
 	check(t, expectImage(name, name, imageV1))
 }
 
-func TestBrokenImageFailsTheDeploy(t *testing.T) {
+func TestBrokenVersionFailsTheDeploy(t *testing.T) {
 	t.Parallel()
-	u := newUser(t)
-	name := unique("e2e-broken")
-	cleanNamespaces(t, name)
+	for _, tc := range []struct{ name, image, port, want string }{
+		{"e2e-no-image", imageBroken, "80", "ImagePull"},
+		{"e2e-crash", imageV1, "not-a-port", "Last logs:"},
+	} {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			u := newUser(t)
+			name := unique(tc.name)
+			cleanNamespaces(t, name)
+			host := name + ".test"
+			dir := u.app(name, whoami(name, imageV1, 80, "domains: ["+host+"]\n"))
+			u.mustDeploy(dir)
 
-	dir := u.app(name, whoami(name, imageV1, 80, ""))
-	u.mustDeploy(dir)
+			// A failed deploy does not publish the new domain.
+			u.app(name, strings.Replace(whoami(name, tc.image, 80, "domains: [new-"+host+"]\n"), `PORT_NUMBER: "80"`, `PORT_NUMBER: "`+tc.port+`"`, 1))
+			_, err := u.shipyard(dir, 100*time.Second, "deploy")
+			if err == nil || errors.Is(err, errTimeout) {
+				t.Fatalf("deploy of a broken version: %v", err)
+			}
+			for _, want := range []string{tc.want, "The previous version still answers"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("the error does not say %q: %v", want, err)
+				}
+			}
 
-	u.app(name, whoami(name, imageBroken, 80, ""))
-	// The bug shows in two ways: a false success, or a wait that never looks at the pods.
-	_, err := u.shipyard(dir, 45*time.Second, "deploy")
-	switch {
-	case err == nil:
-		err = fmt.Errorf("deploy of a missing image reported success")
-	case errors.Is(err, errTimeout):
-		err = fmt.Errorf("deploy of a missing image kept waiting")
-	default:
-		err = nil
+			check(t, expectHosts(name, host))
+			check(t, expectServedBy(host, name))
+
+			// The failed version is not offered as a rollback target.
+			out, err := u.shipyard(dir, time.Minute, "rollback")
+			check(t, err)
+			if !strings.Contains(out, "\n1 ") || strings.Contains(out, "\n2 ") {
+				t.Errorf("rollback should offer the first version only:\n%s", out)
+			}
+		})
 	}
-	knownBug(t, "SHIP-12", "deploy of a missing image", err)
 }
 
 func TestCICDMode(t *testing.T) {
@@ -292,6 +309,24 @@ func TestDeleteKeepsWhatBelongsToOthers(t *testing.T) {
 	if _, err := kubectl("-n", name, "get", "secret", "by-hand"); err != nil {
 		t.Errorf("the secret is gone: %v", err)
 	}
+}
+
+// A wrong secret makes the app crash: fixing it is enough.
+func TestSecretChangeRestartsTheApp(t *testing.T) {
+	t.Parallel()
+	u := newUser(t)
+	name := unique("e2e-secret")
+	cleanNamespaces(t, name)
+	config := func(port string) string {
+		return strings.Replace(whoami(name, imageV1, 80, "secrets:\n  WHOAMI_PORT_NUMBER: \""+port+"\"\n"),
+			"  WHOAMI_PORT_NUMBER: \"80\"\n", "", 1)
+	}
+	dir := u.app(name, config("not-a-port"))
+	if _, err := u.shipyard(dir, 100*time.Second, "deploy"); err == nil || errors.Is(err, errTimeout) {
+		t.Fatalf("deploy with a wrong secret: %v", err)
+	}
+	u.app(name, config("80"))
+	u.mustDeploy(dir)
 }
 
 func TestDeployFromParis(t *testing.T) {

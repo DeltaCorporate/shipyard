@@ -1,6 +1,8 @@
 package manifests
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -35,6 +37,11 @@ spec:
     metadata:
       labels:
         app: {{ .App.GetDNSName }}
+      {{- if .SecretsChecksum }}
+      # Pods only read secrets when they start: this restarts them after a change.
+      annotations:
+        shipyard.secrets-checksum: "{{ .SecretsChecksum }}"
+      {{- end }}
     spec:
       {{- if .ImagePullSecrets }}
       imagePullSecrets:
@@ -121,6 +128,16 @@ spec:
 {{- end }}
 `
 
+// secretsChecksum changes with the secrets. It is short on purpose: many values share it, so it
+// does not help to guess them.
+func secretsChecksum(secrets map[string]string) string {
+	if len(secrets) == 0 {
+		return ""
+	}
+	data, _ := json.Marshal(secrets) // sorted by key, and strings cannot fail
+	return fmt.Sprintf("%x", sha256.Sum256(data))[:8]
+}
+
 // generateDeployment creates the deployment.yaml file for an application
 func (g *Generator) generateDeployment(appDir string) error {
 	tmpl, err := template.New("deployment").Parse(deploymentTemplate)
@@ -140,10 +157,12 @@ func (g *Generator) generateDeployment(appDir string) error {
 		*Config
 		Version          *DeploymentVersion
 		ImagePullSecrets []string
+		SecretsChecksum  string
 	}{
 		Config:           g.config,
 		Version:          g.version,
 		ImagePullSecrets: g.imagePullSecrets,
+		SecretsChecksum:  secretsChecksum(g.config.Secrets),
 	}
 
 	if err := tmpl.Execute(file, templateData); err != nil {

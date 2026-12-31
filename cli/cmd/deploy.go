@@ -141,22 +141,7 @@ func runDeploy() error {
 		// Mark deployment as failed
 		versionManager.UpdateVersionStatus(deployVersion.Version, "failed")
 
-		// Try to get some diagnostic information
-		fmt.Println("\n🔍 Diagnostic information:")
-		if pods, podErr := client.InNamespace(config.App.GetNamespace()).GetPods(config.App.GetDNSName()); podErr == nil {
-			for _, pod := range pods {
-				fmt.Printf("   Pod %s: %s\n", pod.Name, pod.Status.Phase)
-				if pod.Status.Phase == "Failed" || pod.Status.Phase == "Pending" {
-					for _, condition := range pod.Status.Conditions {
-						if condition.Status == "False" {
-							fmt.Printf("     - %s: %s\n", condition.Type, condition.Message)
-						}
-					}
-				}
-			}
-		}
-
-		return fmt.Errorf("failed to apply manifests: %w", err)
+		return err
 	}
 
 	// Mark deployment as successful

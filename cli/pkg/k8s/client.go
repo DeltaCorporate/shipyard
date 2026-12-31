@@ -2,12 +2,11 @@ package k8s
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io"
 	"io/ioutil"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -19,7 +18,6 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/runtime/serializer/yaml"
-	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -129,18 +127,18 @@ func (c *Client) ApplyManifests(appName, name, namespace string) error {
 			return fmt.Errorf("failed to apply %s: %w", namespaceFile, err)
 		}
 	}
+	// Copy registry secrets from default before the pods need them
+	if err := c.CopyRegistrySecretsFromDefault(namespace); err != nil {
+		fmt.Printf("⚠️  Warning: failed to copy registry secrets: %v\n", err)
+	}
+
 	appDir := filepath.Join(appsDir, appName)
 	if err := c.applyManifestsFromDir(appDir); err != nil {
 		return fmt.Errorf("failed to apply app manifests: %w", err)
 	}
 
-	// Copy registry secrets from default to app namespace (after namespace is created)
-	if err := c.CopyRegistrySecretsFromDefault(namespace); err != nil {
-		fmt.Printf("⚠️  Warning: failed to copy registry secrets: %v\n", err)
-	}
-
 	fmt.Printf("⏳ Waiting for deployment %s to be ready...\n", name)
-	if err := c.waitForDeployment(name, namespace, 5*time.Minute); err != nil {
+	if err := c.waitForRollout(name, namespace, 5*time.Minute); err != nil {
 		return fmt.Errorf("deployment failed to become ready: %w", err)
 	}
 	return c.InNamespace(namespace).applyRoutes(appName, name, appDir)
@@ -156,6 +154,10 @@ func (c *Client) applyManifestsFromDir(dir string) error {
 		return fmt.Errorf("failed to read directory %s: %w", dir, err)
 	}
 
+	// The deployment last: its pods need the secrets
+	sort.SliceStable(files, func(i, j int) bool {
+		return files[i].Name() != "deployment.yaml" && files[j].Name() == "deployment.yaml"
+	})
 	for _, file := range files {
 		if !strings.HasSuffix(file.Name(), ".yaml") && !strings.HasSuffix(file.Name(), ".yml") || file.Name() == "ingress.yaml" {
 			continue
@@ -268,102 +270,6 @@ func loadKubeConfig() (*rest.Config, error) {
 	}
 
 	return clientcmd.BuildConfigFromFlags("", kubeconfig)
-}
-
-// waitForDeployment waits for a deployment to be ready with detailed status
-func (c *Client) waitForDeployment(name, namespace string, timeout time.Duration) error {
-	lastReplicasReady := int32(-1)
-	lastEventsCount := 0
-
-	return wait.PollImmediate(2*time.Second, timeout, func() (bool, error) {
-		// Get deployment status
-		deployment, err := c.clientset.AppsV1().Deployments(namespace).Get(
-			context.TODO(), name, metav1.GetOptions{})
-		if err != nil {
-			fmt.Printf("❌ Error getting deployment: %v\n", err)
-			return false, err
-		}
-
-		// Show replica status if changed
-		if deployment.Status.ReadyReplicas != lastReplicasReady {
-			fmt.Printf("🔄 Replicas: %d/%d ready\n", deployment.Status.ReadyReplicas, deployment.Status.Replicas)
-			lastReplicasReady = deployment.Status.ReadyReplicas
-		}
-
-		// Check for any conditions
-		for _, condition := range deployment.Status.Conditions {
-			if condition.Type == "Progressing" && condition.Status == "False" {
-				fmt.Printf("⚠️  Deployment condition: %s - %s\n", condition.Reason, condition.Message)
-			}
-		}
-
-		// Show recent events related to this deployment
-		events, err := c.clientset.CoreV1().Events(namespace).List(
-			context.TODO(), metav1.ListOptions{
-				FieldSelector: fmt.Sprintf("involvedObject.name=%s", name),
-			})
-		if err == nil && len(events.Items) > lastEventsCount {
-			// Show new events
-			for i := lastEventsCount; i < len(events.Items); i++ {
-				event := events.Items[i]
-				if time.Since(event.CreationTimestamp.Time) < 30*time.Second {
-					fmt.Printf("📋 Event: %s - %s\n", event.Reason, event.Message)
-				}
-			}
-			lastEventsCount = len(events.Items)
-		}
-
-		// Also check pod status for more detailed info
-		pods, err := c.clientset.CoreV1().Pods(namespace).List(
-			context.TODO(), metav1.ListOptions{LabelSelector: appSelector(name)})
-		if err == nil {
-			for _, pod := range pods.Items {
-				if pod.Status.Phase == "Pending" {
-					for _, condition := range pod.Status.Conditions {
-						if condition.Type == "PodScheduled" && condition.Status == "False" {
-							fmt.Printf("⏳ Pod %s: %s - %s\n", pod.Name, condition.Reason, condition.Message)
-						}
-					}
-					// Show container statuses for pending pods
-					for _, containerStatus := range pod.Status.ContainerStatuses {
-						if containerStatus.State.Waiting != nil {
-							fmt.Printf("📦 Container %s: %s - %s\n",
-								containerStatus.Name,
-								containerStatus.State.Waiting.Reason,
-								containerStatus.State.Waiting.Message)
-						}
-					}
-				}
-				if pod.Status.Phase == "Running" {
-					// Show if containers are still starting
-					for _, containerStatus := range pod.Status.ContainerStatuses {
-						if !containerStatus.Ready {
-							if containerStatus.State.Running != nil {
-								fmt.Printf("🚀 Container %s starting...\n", containerStatus.Name)
-								// Show recent logs for starting containers
-								c.showRecentLogs(namespace, pod.Name, containerStatus.Name, 5)
-							}
-						}
-					}
-				}
-				if pod.Status.Phase == "Failed" {
-					fmt.Printf("❌ Pod %s failed: %s\n", pod.Name, pod.Status.Message)
-					// Show logs for failed pods
-					c.showRecentLogs(namespace, pod.Name, "", 10)
-				}
-			}
-		}
-
-		// Check if deployment is ready
-		isReady := deployment.Status.ReadyReplicas == deployment.Status.Replicas &&
-			deployment.Status.Replicas > 0
-
-		if isReady {
-			fmt.Printf("✅ Deployment %s is ready!\n", name)
-		}
-
-		return isReady, nil
-	})
 }
 
 // getGVRForObject determines the GroupVersionResource for a Kubernetes object
@@ -556,48 +462,6 @@ func (c *Client) IsMetricsServerAvailable() bool {
 	_, err := c.metricsClient.MetricsV1beta1().NodeMetricses().List(
 		context.TODO(), metav1.ListOptions{Limit: 1})
 	return err == nil
-}
-
-// showRecentLogs displays recent logs from a pod/container
-func (c *Client) showRecentLogs(namespace, podName, containerName string, lines int) {
-	logOptions := &corev1.PodLogOptions{
-		TailLines: int64Ptr(int64(lines)),
-	}
-
-	if containerName != "" {
-		logOptions.Container = containerName
-	}
-
-	req := c.clientset.CoreV1().Pods(namespace).GetLogs(podName, logOptions)
-
-	logs, err := req.Stream(context.TODO())
-	if err != nil {
-		fmt.Printf("   (could not get logs: %v)\n", err)
-		return
-	}
-	defer logs.Close()
-
-	// Read logs with a small timeout
-	logData := make([]byte, 1024)
-	n, err := logs.Read(logData)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return
-	}
-
-	if n > 0 {
-		logStr := string(logData[:n])
-		fmt.Printf("   📝 Last logs:\n")
-		for _, line := range strings.Split(strings.TrimSpace(logStr), "\n") {
-			if line != "" {
-				fmt.Printf("      %s\n", line)
-			}
-		}
-	}
-}
-
-// int64Ptr returns a pointer to an int64 value
-func int64Ptr(i int64) *int64 {
-	return &i
 }
 
 // GetServiceClusterIP returns the ClusterIP of a service
