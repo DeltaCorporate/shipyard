@@ -104,7 +104,7 @@ shipyard collect daemon --interval 45s --apps production-api
 
 Le collecteur récupère les métriques depuis le metrics-server Kubernetes :
 
-- **CPU** : Utilisation CPU par pod (millicores → pourcentage)
+- **CPU** : Utilisation CPU par pod, affichée en pourcentage d'un cœur
 - **Mémoire** : Utilisation mémoire par pod (bytes → MB)
 - **Pods** : Nombre de pods actifs et prêts
 - **Replicas** : Nombre de réplicas désirées vs disponibles
@@ -113,7 +113,7 @@ Le collecteur récupère les métriques depuis le metrics-server Kubernetes :
 
 Pour chaque application, le collecteur effectue un health check HTTP :
 
-- **Endpoint** : Par défaut `/health` (configurable dans `paas.yaml`)
+- **Endpoint** : Le `path` de `health.readiness` dans `paas.yaml`, sinon celui de `health.liveness`. Sans `path`, `/` : l'app doit seulement répondre sans erreur serveur
 - **Méthode** : GET
 - **Status** : healthy, unhealthy, timeout, error
 - **Response time** : Temps de réponse en millisecondes
@@ -251,9 +251,12 @@ kind: ClusterRole
 metadata:
   name: shipyard-collector
 rules:
-- apiGroups: [""]
+- apiGroups: ["", "apps"]
   resources: ["pods", "services", "deployments"]
   verbs: ["get", "list", "watch"]
+- apiGroups: [""]
+  resources: ["services/proxy"] # health checks
+  verbs: ["get"]
 - apiGroups: ["metrics.k8s.io"]
   resources: ["pods"]
   verbs: ["get", "list"]

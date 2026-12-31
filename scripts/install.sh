@@ -133,6 +133,7 @@ if [ "$INSTALL_K3S" = "true" ]; then
           echo -e "${YELLOW}📝 Added KUBECONFIG to ~/.profile (generic shell: $SHELL_NAME)${NC}"
           ;;
       esac
+      KUBECONFIG_ADDED=true
       
       # For current session, use the copied config
       export KUBECONFIG=~/.kube/config
@@ -243,11 +244,10 @@ else
   echo -e "${YELLOW}⚠️  Please add $INSTALL_DIR to your PATH or restart your terminal${NC}"
 fi
 
-# Shell-specific restart instructions
-SHELL_NAME=$(basename "$SHELL")
-echo ""
-echo -e "${BLUE}📝 To use kubectl immediately in this session:${NC}"
-echo -e "${YELLOW}   export KUBECONFIG=~/.kube/config${NC}"
-echo ""
-echo -e "${BLUE}📝 Or restart your terminal to load the new environment variables.${NC}"
-echo -e "${BLUE}🔄 Your shell config has been updated for future sessions (${SHELL_NAME}).${NC}"
+if [ "$KUBECONFIG_ADDED" = "true" ]; then
+  echo ""
+  echo -e "${BLUE}📝 To use kubectl immediately in this session:${NC}"
+  echo -e "${YELLOW}   export KUBECONFIG=~/.kube/config${NC}"
+  echo ""
+  echo -e "${BLUE}📝 Or restart your terminal: your shell config has been updated for future sessions (${SHELL_NAME}).${NC}"
+fi

@@ -26,12 +26,12 @@ type MetricStats struct {
 	Count      int64
 }
 
-// AppMetricsSummary represents aggregated metrics for an app
+// AppMetricsSummary represents aggregated metrics for an app, all its pods together
 type AppMetricsSummary struct {
 	AppName    string
-	AvgCPU     float64
+	AvgCPU     float64 // millicores
 	MaxCPU     float64
-	AvgMemory  float64
+	AvgMemory  float64 // bytes
 	MaxMemory  float64
 	PodCount   int64 // ready pods at the last collection
 	DataPoints int64
@@ -83,68 +83,46 @@ func (db *DB) GetMetricsForApp(appName string, since time.Duration) ([]MetricRow
 
 // GetMetricsSummaryForApp retrieves aggregated metrics for a specific app
 func (db *DB) GetMetricsSummaryForApp(appName string, since time.Duration) (*AppMetricsSummary, error) {
-	query := `
-		SELECT
-			a.name,
-			COALESCE(AVG(CASE WHEN m.metric_type = 'cpu' THEN m.value END), 0) as avg_cpu,
-			COALESCE(MAX(CASE WHEN m.metric_type = 'cpu' THEN m.value END), 0) as max_cpu,
-			COALESCE(AVG(CASE WHEN m.metric_type = 'memory' THEN m.value END), 0) as avg_memory,
-			COALESCE(MAX(CASE WHEN m.metric_type = 'memory' THEN m.value END), 0) as max_memory,
-			COALESCE((
-				SELECT CAST(r.value AS INTEGER) FROM metrics r
-				WHERE r.app_id = a.id AND r.metric_type = 'replicas_ready' AND r.timestamp > datetime('now', ?)
-				ORDER BY r.id DESC LIMIT 1), 0) as pod_count,
-			COUNT(*) as data_points
-		FROM apps a
-		LEFT JOIN metrics m ON a.id = m.app_id
-			AND m.timestamp > datetime('now', ?)
-		WHERE a.name = ?
-		GROUP BY a.id, a.name`
-
-	sinceStr := fmt.Sprintf("-%d seconds", int(since.Seconds()))
-
-	var summary AppMetricsSummary
-	err := db.conn.QueryRow(query, sinceStr, sinceStr, appName).Scan(
-		&summary.AppName,
-		&summary.AvgCPU,
-		&summary.MaxCPU,
-		&summary.AvgMemory,
-		&summary.MaxMemory,
-		&summary.PodCount,
-		&summary.DataPoints,
-	)
+	summaries, err := db.metricsSummaries(since, "WHERE a.name = ?", appName)
 	if err != nil {
-		if err == sql.ErrNoRows {
-			return nil, fmt.Errorf("app %s not found", appName)
-		}
-		return nil, fmt.Errorf("failed to get metrics summary: %w", err)
+		return nil, err
 	}
-
-	return &summary, nil
+	if len(summaries) == 0 {
+		return nil, fmt.Errorf("app %s not found", appName)
+	}
+	return &summaries[0], nil
 }
 
 // GetMetricsSummaryForAllApps retrieves aggregated metrics for all apps
 func (db *DB) GetMetricsSummaryForAllApps(since time.Duration) ([]AppMetricsSummary, error) {
+	return db.metricsSummaries(since, "")
+}
+
+func (db *DB) metricsSummaries(since time.Duration, filter string, args ...interface{}) ([]AppMetricsSummary, error) {
+	// Pods collected together share their timestamp: they are added up before the average
 	query := `
 		SELECT
 			a.name,
-			COALESCE(AVG(CASE WHEN m.metric_type = 'cpu' THEN m.value END), 0) as avg_cpu,
-			COALESCE(MAX(CASE WHEN m.metric_type = 'cpu' THEN m.value END), 0) as max_cpu,
-			COALESCE(AVG(CASE WHEN m.metric_type = 'memory' THEN m.value END), 0) as avg_memory,
-			COALESCE(MAX(CASE WHEN m.metric_type = 'memory' THEN m.value END), 0) as max_memory,
+			COALESCE(AVG(CASE WHEN m.metric_type = 'cpu' THEN m.total END), 0) as avg_cpu,
+			COALESCE(MAX(CASE WHEN m.metric_type = 'cpu' THEN m.total END), 0) as max_cpu,
+			COALESCE(AVG(CASE WHEN m.metric_type = 'memory' THEN m.total END), 0) as avg_memory,
+			COALESCE(MAX(CASE WHEN m.metric_type = 'memory' THEN m.total END), 0) as max_memory,
 			COALESCE((
 				SELECT CAST(r.value AS INTEGER) FROM metrics r
 				WHERE r.app_id = a.id AND r.metric_type = 'replicas_ready' AND r.timestamp > datetime('now', ?)
 				ORDER BY r.id DESC LIMIT 1), 0) as pod_count,
-			COUNT(*) as data_points
+			COALESCE(SUM(m.points), 0) as data_points
 		FROM apps a
-		LEFT JOIN metrics m ON a.id = m.app_id
-			AND m.timestamp > datetime('now', ?)
+		LEFT JOIN (
+			SELECT app_id, metric_type, SUM(value) AS total, COUNT(*) AS points
+			FROM metrics WHERE timestamp > datetime('now', ?)
+			GROUP BY app_id, metric_type, timestamp) m ON a.id = m.app_id
+		` + filter + `
 		GROUP BY a.id, a.name
 		ORDER BY a.name`
 
 	sinceStr := fmt.Sprintf("-%d seconds", int(since.Seconds()))
-	rows, err := db.conn.Query(query, sinceStr, sinceStr)
+	rows, err := db.conn.Query(query, append([]interface{}{sinceStr, sinceStr}, args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query metrics summaries: %w", err)
 	}
@@ -165,14 +143,11 @@ func (db *DB) GetMetricsSummaryForAllApps(since time.Duration) ([]AppMetricsSumm
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan metrics summary row: %w", err)
 		}
-
 		summaries = append(summaries, summary)
 	}
-
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("error iterating metrics summary rows: %w", err)
 	}
-
 	return summaries, nil
 }
 

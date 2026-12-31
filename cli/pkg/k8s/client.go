@@ -364,6 +364,15 @@ func (c *Client) GetPodMetrics(appName string) ([]metricsv1beta1.PodMetrics, err
 	return podMetrics.Items, nil
 }
 
+// PodUsage adds up the CPU, in millicores, and the memory, in bytes, of the containers of a pod.
+func PodUsage(pod metricsv1beta1.PodMetrics) (millicores, bytes int64) {
+	for _, container := range pod.Containers {
+		millicores += container.Usage.Cpu().MilliValue()
+		bytes += container.Usage.Memory().Value()
+	}
+	return millicores, bytes
+}
+
 // GetDeployment returns a specific deployment
 func (c *Client) GetDeployment(appName string) (*appsv1.Deployment, error) {
 	deployment, err := c.clientset.AppsV1().Deployments(c.namespace).Get(

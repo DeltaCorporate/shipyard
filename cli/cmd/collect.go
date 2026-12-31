@@ -123,8 +123,8 @@ func runCollect(appName string) error {
 
 		fmt.Printf("  %-20s  CPU: %.1f%%  Memory: %.0fMB  Pods: %d  %s\n",
 			app.Name,
-			summary.AvgCPU,
-			summary.AvgMemory,
+			cpuPercent(summary.AvgCPU),
+			megabytes(summary.AvgMemory),
 			summary.PodCount,
 			healthStatus,
 		)

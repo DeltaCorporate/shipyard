@@ -2,6 +2,19 @@
 
 The release workflow publishes the section of the version as its release notes.
 
+## v0.1.1
+
+Deploy your apps once to get the redirect to HTTPS. From v0.1.0, their pods do not restart for it.
+
+### Fixed
+
+- `http://` addresses redirect to `https://` on k3s. They answered "404 page not found"
+- `metrics` and `collect` show the memory in MB, and the CPU in percent of one core. They showed bytes and millicores under these names, in the JSON and CSV formats too
+- `metrics`, `collect` and `monitor` add up all the pods of an app, and all their containers, as the dashboard does. `monitor` no longer stops at 100%
+- Health checks request the `path` of `paas.yaml`. They always requested `/health`. Without a `path`, the app only has to answer without a server error
+- Health checks work from any machine, and an app that does not answer no longer blocks the collection. They go through the Kubernetes API: a collector with limited rights needs `get` on `services/proxy`
+- The installer no longer says that it changed your shell config when it did not
+
 ## v0.1.0
 
 This version fixes deploys that broke other apps, commands that claimed a success that did not happen, and secrets stored in plain text.

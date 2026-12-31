@@ -145,7 +145,7 @@ func getCurrentHealthChecks(collector *monitoring.Collector, appName string) ([]
 
 		result := HealthCheckResult{
 			AppName:      summary.AppName,
-			Endpoint:     "/health",
+			Endpoint:     "-",
 			Status:       "unknown",
 			ResponseTime: int(summary.AvgResponseTime),
 			LastCheck:    summary.LastCheckTime,
@@ -178,7 +178,7 @@ func getCurrentHealthChecks(collector *monitoring.Collector, appName string) ([]
 
 			result := HealthCheckResult{
 				AppName:      summary.AppName,
-				Endpoint:     "/health",
+				Endpoint:     "-",
 				Status:       summary.LastCheckStatus,
 				ResponseTime: int(summary.AvgResponseTime),
 				LastCheck:    summary.LastCheckTime,

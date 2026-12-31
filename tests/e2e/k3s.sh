@@ -38,13 +38,14 @@ print_env() {
   mv "$KUBECONFIG_FILE.$$" "$KUBECONFIG_FILE"
   echo "export E2E_KUBECONFIG=$KUBECONFIG_FILE"
   echo "export E2E_HTTPS_PORT=$(port 443)"
+  echo "export E2E_HTTP_PORT=$(port 80)"
 }
 
 case "${1:-}" in
   up)
     # Fails if the container already exists: use "env" then.
     docker run -d --name "$NAME" --privileged --tmpfs /run --tmpfs /var/run \
-      -p 127.0.0.1::6443 -p 127.0.0.1::443 \
+      -p 127.0.0.1::6443 -p 127.0.0.1::443 -p 127.0.0.1::80 \
       "$IMAGE" server --tls-san 127.0.0.1 >&2
     wait_for "the Kubernetes API" kc get --raw /readyz
     wait_for "Traefik" kc -n kube-system rollout status deploy/traefik --timeout=2s

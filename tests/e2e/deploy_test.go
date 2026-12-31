@@ -5,10 +5,12 @@ package e2e
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -101,14 +103,45 @@ func TestTwoAppsOnOneDomain(t *testing.T) {
 
 // expectHosts checks the hosts of the ingresses of a namespace, separated by spaces.
 func expectHosts(namespace, want string) error {
-	got, err := kubectl("-n", namespace, "get", "ingress", "-o", "jsonpath={.items[*].spec.rules[*].host}")
-	if err != nil {
-		return err
+	return eventually(15*time.Second, func() error { // Kubernetes removes the redirects a bit later
+		got, err := kubectl("-n", namespace, "get", "ingress", "-o", "jsonpath={.items[*].spec.rules[*].host}")
+		if err != nil {
+			return err
+		}
+		hosts := strings.Fields(got)
+		slices.Sort(hosts)
+		if got := strings.Join(slices.Compact(hosts), " "); got != want { // one for HTTPS, one for HTTP
+			return fmt.Errorf("ingress hosts in namespace %s: got %q, want %q", namespace, got, want)
+		}
+		return nil
+	})
+}
+
+func TestHTTPRedirectsToHTTPS(t *testing.T) {
+	t.Parallel()
+	u := newUser(t)
+	name := unique("e2e-redirect")
+	cleanNamespaces(t, name)
+	host := name + ".test"
+	dir := u.app(name, whoami(name, imageV1, 80, "domains: ["+host+"]\n"))
+	u.mustDeploy(dir)
+	check(t, expectServedBy(host, name))
+	check(t, expectHTTP(host, "/cart?id=1", 301, "https://"+host+"/cart?id=1"))
+
+	// cert-manager proves over plain HTTP that the domain is ours, with such an ingress. A
+	// redirect there would break the renewals.
+	challenge := "/.well-known/acme-challenge/token"
+	if _, err := kubectl("-n", name, "create", "ingress", "cm-acme-http-solver",
+		"--rule="+host+challenge+"="+name+":80"); err != nil {
+		t.Fatal(err)
 	}
-	if got != want {
-		return fmt.Errorf("ingress hosts in namespace %s: got %q, want %q", namespace, got, want)
+	check(t, expectHTTP(host, challenge, 200, ""))
+	check(t, expectHTTP(host, "/", 301, "https://"+host+"/"))
+
+	if _, err := u.shipyard(u.home, 3*time.Minute, "delete", name, "--force"); err != nil {
+		t.Fatal(err)
 	}
-	return nil
+	check(t, expectHTTP(host, "/", 404, ""))
 }
 
 func TestRedeployAndRollback(t *testing.T) {
@@ -200,6 +233,45 @@ func TestNoMadeUpData(t *testing.T) {
 	if _, err := u.shipyard(t.TempDir(), time.Minute, "alerts", "resolve", "1"); err == nil {
 		t.Error("an alert that does not exist was resolved")
 	}
+}
+
+// The figures come from the metrics-server, and the health from the path of paas.yaml.
+func TestMetricsAndHealth(t *testing.T) {
+	t.Parallel()
+	u := newUser(t)
+	name := unique("e2e-metrics")
+	cleanNamespaces(t, name)
+	dir := u.app(name, whoami(name, imageV1, 80, "health:\n  readiness:\n    path: /api\n"))
+	u.mustDeploy(dir)
+
+	var app struct {
+		CPU    float64 `json:"max_cpu_percent"`
+		Memory float64 `json:"max_memory_mb"`
+		Pods   int     `json:"pod_count"`
+	}
+	check(t, eventually(2*time.Minute, func() error { // the metrics-server measures from time to time
+		if _, err := u.shipyard(dir, time.Minute, "collect", name); err != nil {
+			return err
+		}
+		out, err := u.shipyard(dir, time.Minute, "metrics", name, "--format", "json")
+		if err != nil {
+			return err
+		}
+		var answer struct{ Metrics []json.RawMessage }
+		if err := json.Unmarshal([]byte(out), &answer); err != nil || len(answer.Metrics) != 1 {
+			return fmt.Errorf("%v: %s", err, out)
+		}
+		if err := json.Unmarshal(answer.Metrics[0], &app); err != nil {
+			return err
+		}
+		// whoami uses a few MB, and its limit is 32
+		if app.Memory < 0.5 || app.Memory > 32 || app.CPU > 10 || app.Pods != 1 {
+			return fmt.Errorf("got %s", answer.Metrics[0])
+		}
+		return nil
+	}))
+	check(t, u.expectOutput(dir, "/api", "health", name))
+	check(t, u.expectOutput(dir, "🟢 healthy", "health", name))
 }
 
 func TestCICDMode(t *testing.T) {

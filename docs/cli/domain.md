@@ -100,6 +100,7 @@ Shipyard automatically:
 2. **Updates it** at the next deploy when domains are added/removed
 3. **Removes it** when the app has no domain left
 4. **Manages SSL certificates** via cert-manager/Let's Encrypt
+5. **Redirects `http://` to `https://`**
 
 ### File Structure
 

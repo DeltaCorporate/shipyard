@@ -12,10 +12,11 @@ shipyard metrics [app-name] [flags]
 
 La commande `metrics` affiche des métriques détaillées incluant :
 
-- **Utilisation CPU et mémoire** dans le temps
-- **Répartition des métriques par pod**
+- **Utilisation CPU et mémoire**, moyenne et maximale sur la période
+- **Nombre de pods prêts**
 - **Temps de réponse** des vérifications de santé
-- **Tendances historiques** et statistiques
+
+Le CPU et la mémoire additionnent tous les pods de l'app.
 
 ## Options
 
@@ -66,6 +67,7 @@ shipyard metrics --format csv > metrics.csv
 │ api-service   │ 65.1     │ 89.7     │ 512.0      │ 724.1      │ 2      │ 156.8      │
 └───────────────┴──────────┴──────────┴────────────┴────────────┴────────┴────────────┘
 
+CPU: 100% is one full core. CPU and memory add up all the pods of the app.
 💡 Tip: Use 'shipyard monitor' for real-time monitoring
 ```
 
@@ -102,16 +104,15 @@ api-service,65.1,89.7,512.0,724.1,2,156.8,118,3600
 ### CPU
 - **Utilisation moyenne** : Pourcentage moyen sur la période
 - **Utilisation maximale** : Pic d'utilisation observé
-- **Unité** : Pourcentage (%)
+- **Unité** : Pourcentage d'un cœur. Deux pods qui utilisent chacun un cœur entier donnent 200 %
 
 ### Mémoire
 - **Utilisation moyenne** : Mémoire moyenne consommée
 - **Utilisation maximale** : Pic de mémoire observé
-- **Unité** : Mégaoctets (MB)
+- **Unité** : Mo de 1024 × 1024 octets (MB)
 
 ### Pods
-- **Nombre de pods** : Nombre total de pods déployés
-- **Pods prêts** : Nombre de pods en état "Ready"
+- **Pods prêts** : Nombre de pods en état "Ready" à la dernière collecte
 
 ### Performance (si disponible)
 - **Temps de réponse moyen** : Latence moyenne en millisecondes

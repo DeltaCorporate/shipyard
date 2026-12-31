@@ -52,9 +52,11 @@ Shipyard supporte plusieurs ingress controllers :
 ### Traefik (k3s par défaut)
 ```yaml
 # Annotations automatiques pour Traefik
-traefik.ingress.kubernetes.io/router.entrypoints: web,websecure
+traefik.ingress.kubernetes.io/router.entrypoints: websecure
 traefik.ingress.kubernetes.io/router.tls: "true"
 ```
+
+Les adresses `http://` sont redirigées vers `https://` par un deuxième ingress, `<app>.https-redirect`, et un `Middleware` du même nom. Shipyard les crée au déploiement et Kubernetes les supprime avec l'ingress de l'app. Il faut Traefik 2.10 ou plus récent, et le droit de gérer les `middlewares` du groupe `traefik.io`.
 
 ### nginx-ingress
 ```yaml
