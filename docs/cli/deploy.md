@@ -15,8 +15,13 @@ shipyard deploy [flags]
 ## Flags
 
 ```
-  -h, --help   help for deploy
+  -h, --help           help for deploy
+      --image string   Image to deploy, instead of the one in paas.yaml
 ```
+
+## CI/CD mode
+
+With `cicd.enabled: true`, your pipeline owns the image. The first deployment uses the image in `paas.yaml`. After that, `shipyard deploy` applies the other changes and keeps the image that is running in the cluster. `--image` and `shipyard rollback` always win.
 
 ## Configuration
 

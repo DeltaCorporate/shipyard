@@ -22,7 +22,6 @@ interface PaasConfig {
   }
   cicd: {
     enabled: boolean
-    imageTag?: string
   }
   resources: {
     cpu: string
@@ -56,8 +55,7 @@ export default function GeneratorPage() {
       type: 'ClusterIP'
     },
     cicd: {
-      enabled: false,
-      imageTag: '${IMAGE_TAG}'
+      enabled: false
     },
     resources: {
       cpu: '100m',
@@ -115,10 +113,6 @@ service:
 
 cicd:
   enabled: true`
-      if (config.cicd.imageTag && config.cicd.imageTag !== '${IMAGE_TAG}') {
-        yaml += `
-  image_tag: "${config.cicd.imageTag}"`
-      }
     }
 
     if (config.service.type === 'NodePort' && config.service.externalPort) {
@@ -460,23 +454,11 @@ health:
                   <p><strong>🎯 CI/CD mode enabled:</strong></p>
                   <ul className="list-disc list-inside space-y-1 ml-2">
                     <li>First deployment with the actual specified image</li>
-                    <li>Image automatically replaced by <code className="bg-gray-100 px-1 rounded">${"{IMAGE_TAG}"}</code></li>
+                    <li>Later deployments keep the image running in the cluster</li>
                     <li>Allows updates via <code className="bg-gray-100 px-1 rounded">kubectl set image</code></li>
                   </ul>
                 </div>
                 
-                {config.cicd.enabled && (
-                  <div>
-                    <Label htmlFor="imageTag">Image placeholder (optional)</Label>
-                    <Input
-                      id="imageTag"
-                      placeholder="${IMAGE_TAG}"
-                      value={config.cicd.imageTag || ''}
-                      onChange={(e) => setConfig({...config, cicd: {...config.cicd, imageTag: e.target.value || '${IMAGE_TAG}'}})}
-                    />
-                    <p className="text-xs text-gray-500 mt-1">Default: ${"IMAGE_TAG"}</p>
-                  </div>
-                )}
               </CardContent>
             </Card>
 

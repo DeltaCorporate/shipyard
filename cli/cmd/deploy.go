@@ -23,12 +23,37 @@ This will create:
 - A service.yaml for internal load balancing
 - Update shared ingress files for domains
 
-You'll be prompted to select which registry secrets to use.`,
+You'll be prompted to select which registry secrets to use.
+
+With cicd.enabled, your pipeline owns the image: deploy applies the rest of paas.yaml
+and keeps the image that is running. Use --image to choose one.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		if err := runDeploy(); err != nil {
 			log.Fatalf("Deploy failed: %v", err)
 		}
 	},
+}
+
+var deployImage string
+
+func init() {
+	deployCmd.Flags().StringVar(&deployImage, "image", "", "Image to deploy, instead of the one in paas.yaml")
+}
+
+// selectImage decides which image to deploy. In CI/CD mode the pipeline updates the image
+// in the cluster, so the one in paas.yaml is only used for the first deployment.
+func selectImage(flag, configured, deployed string, cicd bool) (string, error) {
+	image := configured
+	if flag != "" {
+		image = flag
+	} else if cicd && deployed != "" && !strings.Contains(deployed, "${") {
+		// Older versions could send a literal ${IMAGE_TAG} to the cluster: never keep it.
+		image = deployed
+	}
+	if strings.Contains(image, "${") {
+		return "", fmt.Errorf("image %s contains a variable, and Shipyard does not replace variables: use --image to give the real one", image)
+	}
+	return image, nil
 }
 
 func runDeploy() error {
@@ -48,6 +73,33 @@ func runDeploy() error {
 		return fmt.Errorf("DNS validation failed: %w", err)
 	}
 
+	client, err := k8s.NewClient()
+	if err != nil {
+		return fmt.Errorf("failed to create k8s client: %w", err)
+	}
+
+	deployed := ""
+	if config.CICD.Enabled && deployImage == "" {
+		deployed, err = client.GetDeployedImage(config.App.GetDNSName(), config.App.GetNamespace())
+		if err != nil {
+			return err
+		}
+	}
+	image, err := selectImage(deployImage, config.App.Image, deployed, config.CICD.Enabled)
+	if err != nil {
+		return err
+	}
+	if image != config.App.Image {
+		fmt.Printf("🐳 Using image %s instead of %s from paas.yaml\n", image, config.App.Image)
+		if image == deployed {
+			fmt.Println("   In CI/CD mode, the image running in the cluster stays. Use --image to choose another one.")
+		}
+		config.App.Image = image
+	}
+	if deployed != "" && image == deployed {
+		client.ExpectImage(image)
+	}
+
 	// 2. Create version manager and generate new version
 	versionManager := manifests.NewVersionManager(config.App.Name)
 	deployVersion, err := versionManager.GenerateVersion(config)
@@ -62,6 +114,9 @@ func runDeploy() error {
 
 	// 3. Generate manifests for the application with version tracking
 	generator := manifests.NewGeneratorWithVersion(config, deployVersion)
+	if err := generator.KeepRegistrySecrets(client); err != nil {
+		return err
+	}
 
 	fmt.Printf("📦 Generating manifests for app: %s (version: %s)\n", config.App.Name, deployVersion.Version)
 
@@ -81,13 +136,6 @@ func runDeploy() error {
 
 	// 5. Apply manifests to Kubernetes
 	fmt.Println("☸️  Applying to Kubernetes cluster...")
-	client, err := k8s.NewClient()
-	if err != nil {
-		// Mark deployment as failed
-		versionManager.UpdateVersionStatus(deployVersion.Version, "failed")
-		return fmt.Errorf("failed to create k8s client: %w", err)
-	}
-
 	fmt.Printf("🔧 Applying manifests for %s...\n", config.App.Name)
 	if err := client.ApplyManifestsWithNamespace(config.App.Name, config.App.GetNamespace()); err != nil {
 		// Mark deployment as failed
@@ -114,16 +162,6 @@ func runDeploy() error {
 	// Mark deployment as successful
 	if err := versionManager.UpdateVersionStatus(deployVersion.Version, "success"); err != nil {
 		fmt.Printf("⚠️  Warning: failed to update version status: %v\n", err)
-	}
-
-	// Update deployment for CI/CD if enabled (after successful deployment)
-	if config.CICD.Enabled {
-		fmt.Printf("🔄 Updating deployment for CI/CD mode...\n")
-		if err := generator.UpdateDeploymentForCICD(); err != nil {
-			fmt.Printf("⚠️  Warning: failed to update deployment for CI/CD: %v\n", err)
-		} else {
-			fmt.Printf("✅ Deployment updated for CI/CD - image replaced with ${IMAGE_TAG}\n")
-		}
 	}
 
 	fmt.Printf("✅ Deployment successful!\n")

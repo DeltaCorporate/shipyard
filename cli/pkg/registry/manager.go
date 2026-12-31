@@ -5,6 +5,7 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -350,7 +351,11 @@ func (m *Manager) CreateDockerConfigSecret(registry *Registry) (map[string]inter
 	return config, nil
 }
 
-// SelectRegistriesInteractive allows user to interactively select registries for imagePullSecrets
+// ErrNoAnswer means that the user made no choice, or that nobody could answer.
+var ErrNoAnswer = errors.New("no registry selected")
+
+// SelectRegistriesInteractive allows user to interactively select registries for imagePullSecrets.
+// It returns ErrNoAnswer for an empty answer.
 func (m *Manager) SelectRegistriesInteractive(imageName string) ([]*Registry, error) {
 	// List available registries
 	registries, err := m.ListRegistriesForSelection()
@@ -376,6 +381,7 @@ func (m *Manager) SelectRegistriesInteractive(imageName string) ([]*Registry, er
 	}
 
 	fmt.Println("  0. None (skip registry secrets)")
+	fmt.Println("  Enter: keep the current ones")
 	fmt.Println()
 
 	fmt.Print("\nSelect registries (comma-separated, e.g., 1,2): ")
@@ -384,8 +390,10 @@ func (m *Manager) SelectRegistriesInteractive(imageName string) ([]*Registry, er
 	var input string
 	fmt.Scanln(&input)
 
-	// Handle empty input or 0
-	if strings.TrimSpace(input) == "" || input == "0" {
+	if strings.TrimSpace(input) == "" {
+		return nil, ErrNoAnswer
+	}
+	if input == "0" {
 		fmt.Println("✅ No registry secrets will be used")
 		return []*Registry{}, nil
 	}
