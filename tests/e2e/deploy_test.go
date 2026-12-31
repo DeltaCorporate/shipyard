@@ -193,10 +193,15 @@ func TestRollbackRestoresEverything(t *testing.T) {
 	port, err := kubectl("-n", registry, "get", "service", "registry", "-o", "jsonpath={.spec.ports[0].nodePort}")
 	check(t, err)
 	image := "localhost:" + port + "/whoami:latest" // containerd accepts plain HTTP on localhost only
+	arch, err := kubectl("get", "nodes", "-o", "jsonpath={.items[0].status.nodeInfo.architecture}")
+	check(t, err)
+	// The label makes an image that this cluster never had: it gives an image a single name, which
+	// could be the one of an earlier run
 	tagAs := func(source string) {
 		t.Helper()
 		if out, err := kubectl("-n", registry, "run", "copy-"+strings.ReplaceAll(source[len(source)-3:], ".", "-"), "--rm", "-i", "--restart=Never",
-			"--image=gcr.io/go-containerregistry/crane:v0.20.3", "--", "copy", "--insecure", source, "registry:5000/whoami:latest"); err != nil {
+			"--image=gcr.io/go-containerregistry/crane:v0.20.3", "--", "mutate", "--insecure", "--platform", "linux/"+arch,
+			source, "--label", "run="+name, "-t", "registry:5000/whoami:latest"); err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
 	}
@@ -213,7 +218,6 @@ func TestRollbackRestoresEverything(t *testing.T) {
 	}
 	oldHost, newHost := "old-"+name+".test", "new-"+name+".test"
 
-	// No other test runs these two: the cluster gives an image a single name
 	tagAs("traefik/whoami:v1.10.0")
 	added := "added-" + name + ".test"
 	dir := u.app(name, strings.Replace(config("blue", oldHost), "domains: ["+oldHost+"]\n", "", 1)) // not in paas.yaml
@@ -237,8 +241,12 @@ func TestRollbackRestoresEverything(t *testing.T) {
 		t.Fatalf("second version: %s, first one: %s", after, before)
 	}
 
-	if _, err := u.shipyard(dir, 2*time.Minute, "rollback", "--previous"); err != nil {
+	out, err := u.shipyard(dir, 2*time.Minute, "rollback", "--previous")
+	if err != nil {
 		t.Fatal(err)
+	}
+	if strings.Contains(out, "digest of this image is not known") {
+		t.Errorf("the rollback does not know the exact image:\n%s", out)
 	}
 	check(t, eventually(15*time.Second, func() error { // the old pod may still be stopping
 		if got := running(); got != before {
