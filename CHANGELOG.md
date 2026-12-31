@@ -18,6 +18,8 @@ Deploy your apps once to get the redirect to HTTPS. From v0.1.0, their pods do n
 - The installer no longer says that it changed your shell config when it did not
 
 - `rollback` restores the whole configuration of a version, not only its image: variables, resources, scaling, health checks and domains. It also brings back the exact image, even if its tag moved, for the versions deployed from now on. Secrets stay those of `paas.yaml`
+- `registry add` replaces the token of a registry that is already there. It refused it
+- A new registry token reaches an app at its next deploy, even when nobody answers the question about registries. Before, the old one stayed
 - The installer on Linux finishes without a terminal, for example in a script. An email for Let's Encrypt is now optional
 - The installer creates `/usr/local/bin` when a Mac does not have it
 
@@ -27,6 +29,7 @@ Deploy your apps once to get the redirect to HTTPS. From v0.1.0, their pods do n
 
 ### Security
 
+- The namespace of an app only gets the registry secrets that the app uses. It got a copy of every registry secret of the `default` namespace. The next deploy of each app removes the copies that nothing uses
 - The installers check the CLI against the checksums of the release. A damaged download, or an error page, no longer replaces the version that you have
 - The installer no longer lets every account of the server read `/etc/rancher/k3s/k3s.yaml`, which gives every right on the cluster. **If you installed k3s with an older installer, run `sudo chmod 600 /etc/rancher/k3s/k3s.yaml`.** If someone may have copied the file, only [replacing the certificate authority of k3s](https://docs.k3s.io/cli/certificate) makes their copy useless
 - The CLI and the API are built with Go 1.27 and current versions of their dependencies: the scanner of the Go project finds no known vulnerability in them any more, against 42 in the CLI before. On a Mac, they need macOS 13 or later

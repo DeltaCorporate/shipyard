@@ -244,6 +244,72 @@ func TestRollbackRestoresEverything(t *testing.T) {
 	check(t, expectServedBy(oldHost, name))
 }
 
+// An app only gets the credentials that it needs, and new ones at its next deploy.
+func TestRegistryCredentials(t *testing.T) {
+	t.Parallel()
+	u := newUser(t)
+	name, registry, other := unique("e2e-private"), unique("e2e-private-registry"), unique("e2e-other-secret")
+	cleanNamespaces(t, name, registry)
+	t.Cleanup(func() { _, _ = kubectl("-n", "default", "delete", "secret", other, "--ignore-not-found") })
+	// bcrypt of "first-token" and "second-token", which only open this registry
+	const accounts = "first:$2y$05$v7hUSrFCyVVfvFicQhjHTOwEj1EhiTZXkgX0c24qtGga8HC0GSkRS\nsecond:$2y$05$Mg.i005z7ANwKyuyHq66/eZ.1DYoboW/5nyEj2i7wGz5tyFR00aY.\n"
+	for _, args := range [][]string{
+		{"-n", "default", "create", "secret", "docker-registry", other, "--docker-server=ghcr.io", "--docker-username=me", "--docker-password=unused"},
+		{"create", "namespace", registry},
+		{"-n", registry, "create", "secret", "generic", "accounts", "--from-literal=htpasswd=" + accounts},
+		{"-n", registry, "create", "deployment", "registry", "--image=registry:2", "--port=5000"},
+		{"-n", registry, "patch", "deployment", "registry", "-p", `{"spec":{"template":{"spec":{
+			"volumes":[{"name":"accounts","secret":{"secretName":"accounts"}}],
+			"containers":[{"name":"registry","volumeMounts":[{"name":"accounts","mountPath":"/auth"}],
+				"env":[{"name":"REGISTRY_AUTH","value":"htpasswd"},{"name":"REGISTRY_AUTH_HTPASSWD_REALM","value":"test"},
+					{"name":"REGISTRY_AUTH_HTPASSWD_PATH","value":"/auth/htpasswd"}]}]}}}}`},
+		{"-n", registry, "expose", "deployment", "registry", "--type=NodePort", "--port=5000"},
+		{"-n", registry, "rollout", "status", "deployment/registry", "--timeout=90s"},
+		{"-n", registry, "run", "copy", "--rm", "-i", "--restart=Never", "--image=gcr.io/go-containerregistry/crane:debug", "--command", "--", "sh", "-c",
+			"crane auth login -u first -p first-token registry:5000 && crane copy --insecure " + imageV1 + " registry:5000/private:latest"},
+	} {
+		if _, err := kubectl(args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	port, err := kubectl("-n", registry, "get", "service", "registry", "-o", "jsonpath={.spec.ports[0].nodePort}")
+	check(t, err)
+	server := "localhost:" + port
+
+	registerAs := func(user, token string) {
+		t.Helper()
+		if _, err := u.shipyard(u.home, time.Minute, "registry", "add", server, user, token); err != nil {
+			t.Fatal(err)
+		}
+	}
+	secrets := func() string {
+		t.Helper()
+		out, err := kubectl("-n", name, "get", "secrets", "--field-selector=type=kubernetes.io/dockerconfigjson", "-o",
+			`go-template={{range .items}}{{.metadata.name}} {{index .data ".dockerconfigjson" | base64decode}}{{end}}`)
+		check(t, err)
+		return out
+	}
+	expectOnly := func(token string) {
+		t.Helper()
+		if got := secrets(); !strings.HasPrefix(got, name+"-registry-secret ") || strings.Count(got, "auths") != 1 || !strings.Contains(got, `"`+token+`"`) {
+			t.Errorf("registry secrets of the app: %s, want only one with %s", got, token)
+		}
+	}
+
+	registerAs("first", "first-token")
+	image := server + "/private:latest"
+	dir := u.app(name, whoami(name, image, 80, ""))
+	u.input = "1\n"
+	u.mustDeploy(dir)
+	expectOnly("first-token")
+
+	registerAs("second", "second-token")
+	u.input = ""
+	u.app(name, strings.Replace(whoami(name, image, 80, ""), "32Mi", "40Mi", 1)) // new pods, which pull again
+	u.mustDeploy(dir)
+	expectOnly("second-token")
+}
+
 func TestBrokenVersionFailsTheDeploy(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, image, port, want string }{

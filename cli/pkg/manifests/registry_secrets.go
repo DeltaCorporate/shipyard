@@ -30,6 +30,9 @@ func (g *Generator) GenerateRegistrySecrets() ([]string, error) {
 	if errors.Is(err, registry.ErrNoAnswer) {
 		if len(g.deployedSecrets) > 0 {
 			fmt.Printf("🔐 Keeping registry secrets: %s\n", strings.Join(g.deployedSecrets, ", "))
+			if err := g.renewRegistrySecrets(manager); err != nil {
+				return nil, err
+			}
 		} else {
 			fmt.Println("✅ No registry secrets will be used")
 		}
@@ -58,6 +61,31 @@ func (g *Generator) GenerateRegistrySecrets() ([]string, error) {
 	return secretNames, nil
 }
 
+// renewRegistrySecrets writes the kept secrets again with the credentials saved on this machine: a
+// token can be new since the last deploy.
+func (g *Generator) renewRegistrySecrets(manager *registry.Manager) error {
+	saved, err := manager.ListRegistries()
+	if err != nil {
+		return err
+	}
+	for _, name := range g.deployedSecrets {
+		for _, candidate := range saved {
+			if g.deployedRegistries[name] != candidate.RegistryURL {
+				continue
+			}
+			credentials, err := manager.GetRegistry(candidate.RegistryURL)
+			if err != nil {
+				fmt.Printf("⚠️  Secret %s stays as it is: %v\n", name, err)
+				continue
+			}
+			if err := g.addRegistrySecret(manager, name, credentials); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // generateSingleRegistrySecret generates a secret for a single registry
 func (g *Generator) generateSingleRegistrySecret(selectedRegistry *registry.Registry, index int) (string, error) {
 	// Get registry manager
@@ -67,18 +95,6 @@ func (g *Generator) generateSingleRegistrySecret(selectedRegistry *registry.Regi
 	}
 	defer manager.Close()
 
-	// Create Docker config secret
-	dockerConfig, err := manager.CreateDockerConfigSecret(selectedRegistry)
-	if err != nil {
-		return "", fmt.Errorf("failed to create docker config: %w", err)
-	}
-
-	// Convert to JSON
-	dockerConfigBytes, err := json.Marshal(dockerConfig)
-	if err != nil {
-		return "", fmt.Errorf("failed to marshal docker config: %w", err)
-	}
-
 	// Generate unique secret name
 	var secretName string
 	if index == 0 {
@@ -87,11 +103,23 @@ func (g *Generator) generateSingleRegistrySecret(selectedRegistry *registry.Regi
 		secretName = fmt.Sprintf("%s-registry-secret-%d", g.config.App.GetDNSName(), index+1)
 	}
 
+	return secretName, g.addRegistrySecret(manager, secretName, selectedRegistry)
+}
+
+func (g *Generator) addRegistrySecret(manager *registry.Manager, name string, credentials *registry.Registry) error {
+	dockerConfig, err := manager.CreateDockerConfigSecret(credentials)
+	if err != nil {
+		return fmt.Errorf("failed to create docker config: %w", err)
+	}
+	data, err := json.Marshal(dockerConfig)
+	if err != nil {
+		return fmt.Errorf("failed to marshal docker config: %w", err)
+	}
 	g.secrets = append(g.secrets, &corev1.Secret{
 		TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Secret"},
-		ObjectMeta: g.meta(secretName),
+		ObjectMeta: g.meta(name),
 		Type:       corev1.SecretTypeDockerConfigJson,
-		Data:       map[string][]byte{corev1.DockerConfigJsonKey: dockerConfigBytes},
+		Data:       map[string][]byte{corev1.DockerConfigJsonKey: data},
 	})
-	return secretName, nil
+	return nil
 }

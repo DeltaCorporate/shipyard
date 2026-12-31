@@ -44,6 +44,8 @@ shipyard registry add [registry-url] [username] [password/token] [flags]
   -h, --help           help for add
 ```
 
+Adding a registry again replaces its username and its token.
+
 ### Examples
 
 ```bash
@@ -191,14 +193,11 @@ Check that you have write permissions to the Shipyard data directory.
 
 ## Integration with Deployment
 
-When you run `shipyard deploy`, the CLI:
+When you run `shipyard deploy`, the CLI asks which registries the app needs. It then writes one Kubernetes `imagePullSecret` for each of them, in the namespace of the app only.
 
-1. **Detects** which registry your image uses
-2. **Retrieves** encrypted credentials for that registry  
-3. **Generates** a Kubernetes `imagePullSecret`
-4. **Applies** the secret to your deployment
+When you press Enter, or when nobody can answer, for example in a pipeline, the app keeps the registries of its last deploy. Their secrets get the credentials saved on this machine: after `shipyard registry add` with a new token, deploy each app that uses it.
 
-This happens automatically - no manual secret management required.
+You can also create a registry secret yourself in the `default` namespace. Shipyard copies it to the namespace of an app that refers to it, and updates the copy at each deploy. The other secrets of `default` stay there.
 
 ## Examples
 

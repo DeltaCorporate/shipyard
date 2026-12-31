@@ -97,7 +97,7 @@ Cette commande va :
 2. **Demander de sélectionner des registries Docker** (sélection obligatoire)
 3. Générer les manifests Kubernetes dans `manifests/`
 4. Créer automatiquement les namespaces si nécessaire
-5. Copier les secrets de registries entre namespaces
+5. Mettre à jour les secrets de registries que l'app utilise
 6. Appliquer les manifests sur le cluster
 7. Attendre que le déploiement soit prêt
 
@@ -237,7 +237,7 @@ Select registries (comma-separated, e.g., 1,2): 1
 
 Chaque application est déployée dans son propre namespace :
 - **Isolation complète** entre applications
-- **Copie automatique** des secrets de registries du namespace `default`
+- **Secrets de registries** limités à ceux que l'app utilise
 - **Création automatique** des namespaces si nécessaires
 
 ## Fonctionnalités

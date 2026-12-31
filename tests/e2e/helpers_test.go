@@ -74,6 +74,7 @@ type user struct {
 	home       string
 	tz         string
 	kubeconfig string
+	input      string // what the user types
 }
 
 func newUser(t *testing.T) *user {
@@ -124,6 +125,7 @@ func (u *user) run(bin, dir string, timeout time.Duration, args ...string) (stri
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
 	cmd.Env = u.env()
+	cmd.Stdin = strings.NewReader(u.input)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err := cmd.Run()
