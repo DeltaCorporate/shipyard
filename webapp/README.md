@@ -13,7 +13,7 @@ Modern web interface for managing Kubernetes applications deployed via Shipyard 
 
 ## Prerequisites
 
-- Node.js 18+ or Bun
+- Node.js 20+
 - Shipyard API running (default: http://localhost:8080)
 
 ## Getting Started
@@ -21,20 +21,12 @@ Modern web interface for managing Kubernetes applications deployed via Shipyard 
 ### 1. Install Dependencies
 
 ```bash
-npm install
-# or
-bun install
+npm ci
 ```
 
 ### 2. Configure API URL
 
-Create a `.env.local` file:
-
-```bash
-cp .env.example .env.local
-```
-
-Edit `.env.local`:
+Only needed when the API is not on http://localhost:8080. Create a `.env.local` file:
 
 ```env
 NEXT_PUBLIC_API_URL=http://localhost:8080
@@ -44,8 +36,6 @@ NEXT_PUBLIC_API_URL=http://localhost:8080
 
 ```bash
 npm run dev
-# or
-bun dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000) in your browser.
@@ -182,33 +172,12 @@ The UI supports dark mode through Tailwind CSS classes.
 
 ### Docker
 
-```dockerfile
-FROM node:20-alpine AS base
-WORKDIR /app
-COPY package*.json ./
-RUN npm ci
-COPY . .
-RUN npm run build
-
-FROM node:20-alpine AS runner
-WORKDIR /app
-ENV NODE_ENV production
-COPY --from=base /app/public ./public
-COPY --from=base /app/.next/standalone ./
-COPY --from=base /app/.next/static ./.next/static
-
-EXPOSE 3000
-ENV PORT 3000
-CMD ["node", "server.js"]
-```
-
-### Environment Setup
-
-For production, set the API URL:
-
 ```bash
-NEXT_PUBLIC_API_URL=https://api.shipyard.example.com
+docker build -t shipyard-webapp --build-arg NEXT_PUBLIC_API_URL=https://api.shipyard.example.com .
+docker run -p 127.0.0.1:3000:3000 shipyard-webapp
 ```
+
+The browser calls the API directly, so `NEXT_PUBLIC_API_URL` is its address as the browser sees it. It is part of the build: another address needs another image. The image published with each release uses `http://localhost:8080`. The API must also accept the origin of the dashboard, see its `-origins` flag in the [API README](../api/README.md).
 
 ## Contributing
 
