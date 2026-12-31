@@ -64,7 +64,7 @@ func (c *Client) DeleteApp(appName, name string) error {
 	}
 	try(c.DeleteSharedRoutes(appName, name))
 	try(c.deleteOldRegistrySecrets(appName, name))
-	try(c.deleteOldAutoscaler(name))
+	try(c.deleteAutoscaler(name))
 	for _, resource := range appResources {
 		if resource != deploymentResource {
 			try(c.deleteLabelled(resource, name))
@@ -123,8 +123,9 @@ func (c *Client) deleteResource(resource schema.GroupVersionResource, namespace,
 	return nil
 }
 
-// deleteOldAutoscaler removes the autoscaler that older versions created without labels.
-func (c *Client) deleteOldAutoscaler(name string) error {
+// deleteAutoscaler removes the autoscaler of an app, even without the labels that older versions
+// did not write.
+func (c *Client) deleteAutoscaler(name string) error {
 	autoscaler, err := c.dynamicClient.Resource(hpaResource).Namespace(c.namespace).Get(
 		context.TODO(), name+"-hpa", metav1.GetOptions{})
 	if k8serrors.IsNotFound(err) {

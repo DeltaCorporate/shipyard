@@ -72,6 +72,7 @@ scaling:
 - **Scale Up**: When CPU usage > `target_cpu` for 3 minutes
 - **Scale Down**: When CPU usage < `target_cpu` for 5 minutes  
 - **Minimum**: Always maintain `min` replicas
+- **Deploys**: Keep the current number of replicas, within the limits. After a lower `min`, the autoscaler reduces it, which needs metrics-server
 - **Maximum**: Never exceed `max` replicas
 
 ### HPA Generation
@@ -354,14 +355,13 @@ scaling:
 
 ### Custom Metrics Scaling
 
-While Shipyard supports CPU-based scaling out of the box, you can manually configure custom metrics:
+While Shipyard supports CPU-based scaling out of the box, you can create your own autoscaler. Set `scaling.max` to the same value as `scaling.min`, so that Shipyard does not create one, and do not call yours `<app>-hpa`. Each deploy brings the app back to `scaling.min` until your autoscaler changes it again.
 
 ```yaml
-# Custom HPA (edit after generation)
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
-  name: web-app-hpa
+  name: web-app-requests
 spec:
   scaleTargetRef:
     apiVersion: apps/v1

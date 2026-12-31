@@ -4,55 +4,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"text/template"
 
 	"github.com/shipyard/cli/pkg/domains"
 	"github.com/shipyard/cli/pkg/k8s"
+	networkingv1 "k8s.io/api/networking/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
-
-// Each app has its own ingress, in its own namespace: an ingress can only lead to services
-// of its namespace, and a deploy cannot change the routes of another app.
-// Hosts are quoted, since "*.example.com" means something else in YAML.
-const ingressTemplate = `apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: {{ .App.GetDNSName }}
-  namespace: {{ .App.GetNamespace }}
-  labels:
-    app: {{ .App.GetDNSName }}
-    managed-by: shipyard
-  annotations:
-    # Traefik annotations (k3s default ingress controller)
-    traefik.ingress.kubernetes.io/router.entrypoints: web,websecure
-    traefik.ingress.kubernetes.io/router.tls: "true"
-    traefik.ingress.kubernetes.io/redirect-to-https: "true"
-    # Cert-manager annotations (if cert-manager is installed)
-    cert-manager.io/cluster-issuer: letsencrypt-prod
-spec:
-  {{- if .TLS }}
-  tls:
-  {{- range .TLS }}
-  - hosts:
-    {{- range .Hosts }}
-    - "{{ . }}"
-    {{- end }}
-    secretName: {{ $.App.GetDNSName }}-{{ .BaseDomain }}-tls
-  {{- end }}
-  {{- end }}
-  rules:
-  {{- range .Domains }}
-  - host: "{{ .Hostname }}"
-    http:
-      paths:
-      - path: {{ .Path }}
-        pathType: Prefix
-        backend:
-          service:
-            name: {{ $.App.GetDNSName }}
-            port:
-              number: {{ $.App.Port }}
-  {{- end }}
-`
 
 // UpdateIngress saves the domains of paas.yaml, then writes the ingress of the app
 func (g *Generator) UpdateIngress() error {
@@ -151,12 +108,7 @@ func (g *Generator) writeIngress(domainManager *domains.Manager) (bool, error) {
 	if err := os.MkdirAll(appDir, 0755); err != nil {
 		return false, fmt.Errorf("failed to create app directory %s: %w", appDir, err)
 	}
-	file, err := os.Create(ingressFile)
-	if err != nil {
-		return false, fmt.Errorf("failed to create ingress file %s: %w", ingressFile, err)
-	}
-	defer file.Close()
-	if err := g.renderIngress(file, appDomains); err != nil {
+	if err := writeManifest(ingressFile, g.ingress(appDomains)); err != nil {
 		return false, err
 	}
 	fmt.Printf("🌐 Generated ingress: %s (%d domains)\n", ingressFile, len(appDomains))
@@ -167,38 +119,49 @@ func (g *Generator) writeIngress(domainManager *domains.Manager) (bool, error) {
 	return true, nil
 }
 
-// certificate covers the domains of an app under one base domain: a base domain that cannot be
-// validated does not block the others.
-type certificate struct {
-	BaseDomain string
-	Hosts      []string
-}
+// ingress routes the domains of the app. Each app has its own, in its own namespace: an ingress
+// can only lead to services of its namespace, and a deploy cannot change the routes of another app.
+func (g *Generator) ingress(appDomains []domains.Domain) *networkingv1.Ingress {
+	name := g.config.App.GetDNSName()
+	result := &networkingv1.Ingress{
+		TypeMeta:   metav1.TypeMeta{APIVersion: "networking.k8s.io/v1", Kind: "Ingress"},
+		ObjectMeta: g.meta(name),
+	}
+	result.Annotations = map[string]string{
+		// Traefik is the default ingress controller of k3s
+		"traefik.ingress.kubernetes.io/router.entrypoints": "web,websecure",
+		"traefik.ingress.kubernetes.io/router.tls":         "true",
+		"traefik.ingress.kubernetes.io/redirect-to-https":  "true",
+		"cert-manager.io/cluster-issuer":                   "letsencrypt-prod",
+	}
 
-func (g *Generator) renderIngress(out *os.File, appDomains []domains.Domain) error {
-	data := struct {
-		*Config
-		Domains []domains.Domain
-		TLS     []*certificate
-	}{Config: g.config, Domains: appDomains}
-	certificates := map[string]*certificate{}
+	prefix := networkingv1.PathTypePrefix
+	certificates := map[string]int{} // one per base domain: one that fails does not block the others
 	for _, domain := range appDomains {
-		if domain.SSLEnabled {
-			entry := certificates[domain.BaseDomain]
-			if entry == nil {
-				entry = &certificate{BaseDomain: domain.BaseDomain}
-				certificates[domain.BaseDomain] = entry
-				data.TLS = append(data.TLS, entry)
-			}
-			entry.Hosts = append(entry.Hosts, domain.Hostname)
+		result.Spec.Rules = append(result.Spec.Rules, networkingv1.IngressRule{
+			Host: domain.Hostname,
+			IngressRuleValue: networkingv1.IngressRuleValue{HTTP: &networkingv1.HTTPIngressRuleValue{
+				Paths: []networkingv1.HTTPIngressPath{{
+					Path:     domain.Path,
+					PathType: &prefix,
+					Backend: networkingv1.IngressBackend{Service: &networkingv1.IngressServiceBackend{
+						Name: name, Port: networkingv1.ServiceBackendPort{Number: int32(g.config.App.Port)},
+					}},
+				}},
+			}},
+		})
+		if !domain.SSLEnabled {
+			continue
 		}
+		i, ok := certificates[domain.BaseDomain]
+		if !ok {
+			i = len(result.Spec.TLS)
+			certificates[domain.BaseDomain] = i
+			result.Spec.TLS = append(result.Spec.TLS, networkingv1.IngressTLS{
+				SecretName: name + "-" + domain.BaseDomain + "-tls",
+			})
+		}
+		result.Spec.TLS[i].Hosts = append(result.Spec.TLS[i].Hosts, domain.Hostname)
 	}
-
-	tmpl, err := template.New("ingress").Parse(ingressTemplate)
-	if err != nil {
-		return fmt.Errorf("failed to parse ingress template: %w", err)
-	}
-	if err := tmpl.Execute(out, data); err != nil {
-		return fmt.Errorf("failed to execute ingress template: %w", err)
-	}
-	return nil
+	return result
 }
