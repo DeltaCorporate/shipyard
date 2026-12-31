@@ -37,6 +37,14 @@ func respondError(w http.ResponseWriter, message string, status int) {
 	respondJSON(w, response, status)
 }
 
+// podStatus only says that an app runs when pods were counted recently.
+func podStatus(pods int64) string {
+	if pods > 0 {
+		return "running"
+	}
+	return "unknown"
+}
+
 // formatCPUValue formats CPU value to millicores string
 func formatCPUValue(value float64) string {
 	return fmt.Sprintf("%.0fm", value*10)

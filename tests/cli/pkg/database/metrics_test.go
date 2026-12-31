@@ -173,6 +173,8 @@ func TestGetMetricsSummaryForApp(t *testing.T) {
 		{"memory", 100.0, "pod-1"},
 		{"memory", 200.0, "pod-2"},
 		{"memory", 300.0, "pod-3"},
+		{"replicas_ready", 1.0, ""},
+		{"replicas_ready", 2.0, ""},
 	}
 
 	for _, td := range testData {
@@ -191,8 +193,8 @@ func TestGetMetricsSummaryForApp(t *testing.T) {
 	assert.Equal(t, 80.0, summary.MaxCPU)    // max
 	assert.Equal(t, 200.0, summary.AvgMemory) // (100+200+300)/3
 	assert.Equal(t, 300.0, summary.MaxMemory) // max
-	assert.Equal(t, int64(3), summary.PodCount)
-	assert.Equal(t, int64(6), summary.DataPoints)
+	assert.Equal(t, int64(2), summary.PodCount) // the last collection
+	assert.Equal(t, int64(8), summary.DataPoints)
 }
 
 func TestGetMetricsSummaryForAllApps(t *testing.T) {

@@ -123,9 +123,8 @@ Pour chaque application, le collecteur effectue un health check HTTP :
 
 Le collecteur évalue automatiquement les seuils d'alertes :
 
-- **CPU élevé** : Alerte si CPU > 80% (warning) ou > 96% (critical)
-- **Mémoire élevée** : Alerte si Memory > 85%
-- **Health check failed** : Alerte si status code ≠ 2xx
+- **CPU élevé** : Alerte au-delà de 80 % d'un cœur (warning) ou de 96 % (critical)
+- **Mémoire élevée** : Alerte au-delà de 500 Mo par pod
 
 ## Stockage des données
 
@@ -222,15 +221,7 @@ crontab -e
 
 ### Seuils d'alertes
 
-Par défaut (définis dans le collecteur) :
-
-```go
-CPUThreshold:           80.0%
-MemoryThreshold:        85.0%
-ErrorRateThreshold:     5.0%
-ResponseTimeThreshold:  1000ms
-HealthCheckInterval:    30s
-```
+Voir [shipyard alerts](./alerts.md#types-d-alertes).
 
 ## Prérequis
 

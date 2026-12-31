@@ -183,28 +183,16 @@ shipyard health --history 2h
 # Voir la configuration actuelle
 shipyard alerts config my-app
 
-# La configuration se fait via la base de données
-# ou des variables d'environnement (à venir)
 ```
 
 ## Gestion des alertes
 
 ### Types d'alertes
 
-#### Alertes de ressources
-- **CPU élevé** : > 80% par défaut
-- **Mémoire élevée** : > 85% par défaut
-- **Stockage plein** : > 90% par défaut
+Pendant que `shipyard collect` ou `shipyard monitor` tourne, une alerte est créée quand un pod dépasse :
 
-#### Alertes de disponibilité
-- **Pod down** : Pod indisponible > 5 minutes
-- **Service unavailable** : Health check en échec
-- **Redémarrages fréquents** : > 3 en 1 heure
-
-#### Alertes de performance
-- **Temps de réponse élevé** : > 1000ms par défaut
-- **Taux d'erreur élevé** : > 5% par défaut
-- **Faible trafic** : < 10 req/min (anomalie)
+- **CPU** : 80 % d'un cœur par défaut
+- **Mémoire** : 500 Mo
 
 ### Gestion des alertes
 
@@ -213,12 +201,12 @@ shipyard alerts config my-app
 shipyard alerts list
 
 # Historique des alertes
-shipyard alerts history --period 1d
+shipyard alerts history --period 24h
 
 # Résoudre une alerte
 shipyard alerts resolve 123
 
-# Configuration des seuils
+# Seuils d'une application
 shipyard alerts config my-app
 ```
 
@@ -226,7 +214,6 @@ shipyard alerts config my-app
 
 | Niveau | Icône | Action recommandée |
 |--------|-------|-------------------|
-| Info | 🔵 | Information, surveillance |
 | Warning | ⚠️ | Investigation requise |
 | Critical | 🔴 | Action immédiate |
 
@@ -238,33 +225,20 @@ shipyard alerts config my-app
 # Tous les événements récents
 shipyard events
 
-# Seulement les erreurs
-shipyard events --type error
+# Seulement les problèmes
+shipyard events --type warning
 
 # Événements en temps réel
 shipyard events --follow
 ```
 
-#### Événements de déploiement
-- Scaling des replicas
-- Rolling updates
-- Rollbacks
-
-#### Événements de pods
-- Création/destruction
-- Redémarrages
-- Échecs de health checks
-
-#### Événements de services
-- Modifications de configuration
-- Changements d'endpoints
-- Problèmes de load balancing
+Voir [shipyard events](../cli/events.md) pour les événements les plus fréquents.
 
 ### Diagnostic avec les événements
 
 ```bash
 # Diagnostiquer un problème récent
-shipyard events my-app --type error --since 30m
+shipyard events my-app --type warning --since 30m
 
 # Corréler avec les métriques
 shipyard metrics my-app --period 30m
@@ -280,7 +254,7 @@ shipyard events my-app --since 30m
 shipyard monitor --interval 5s
 
 # Surveillance d'alertes critiques
-shipyard alerts list --active | grep critical
+shipyard alerts list | grep critical
 ```
 
 ### 2. Endpoints de santé
@@ -340,11 +314,11 @@ Ajustez les seuils selon le contexte :
 # monitoring-check.sh - Vérification automatique
 
 # Vérifier les alertes critiques
-CRITICAL_ALERTS=$(shipyard alerts list --active --format json | jq '[.[] | select(.severity == "critical")] | length')
+CRITICAL_ALERTS=$(shipyard alerts list --format json | jq '[.[] | select(.severity == "critical")] | length')
 
 if [ $CRITICAL_ALERTS -gt 0 ]; then
     echo "🚨 $CRITICAL_ALERTS alertes critiques détectées"
-    shipyard alerts list --active | grep critical
+    shipyard alerts list | grep critical
     # Envoyer notification (Slack, email, etc.)
 fi
 
@@ -390,10 +364,10 @@ jobs:
           
       - name: Check for alerts
         run: |
-          ALERTS=$(shipyard alerts list ${{ env.APP_NAME }} --active --format json | jq 'length')
+          ALERTS=$(shipyard alerts list ${{ env.APP_NAME }} --format json | jq 'length')
           if [ $ALERTS -gt 0 ]; then
             echo "⚠️ $ALERTS nouvelles alertes après déploiement"
-            shipyard alerts list ${{ env.APP_NAME }} --active
+            shipyard alerts list ${{ env.APP_NAME }}
           fi
 ```
 

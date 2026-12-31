@@ -2,22 +2,15 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { YamlGenerator } from '@/components/YamlGenerator'
-import { ArrowLeft, Upload, FileText, AlertCircle, CheckCircle, Loader2 } from 'lucide-react'
+import { ArrowLeft, Download, FileText, Upload } from 'lucide-react'
 
 export default function DeployPage() {
-  const router = useRouter()
   const [yamlContent, setYamlContent] = useState('')
   const [fileName, setFileName] = useState('')
-  const [deploying, setDeploying] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [success, setSuccess] = useState(false)
 
   const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
@@ -28,42 +21,18 @@ export default function DeployPage() {
     reader.onload = (e) => {
       const content = e.target?.result as string
       setYamlContent(content)
-      setError(null)
-      setSuccess(false)
     }
     reader.readAsText(file)
     event.target.value = ''
   }
 
-  const handleDeploy = async () => {
-    if (!yamlContent.trim()) {
-      setError('Please provide a paas.yaml configuration')
-      return
-    }
-
-    setDeploying(true)
-    setError(null)
-    setSuccess(false)
-
-    try {
-      // Parse YAML and convert to deployment config
-      // For now, we'll show a placeholder
-      // In reality, you'd parse the YAML and call the API
-
-      // Simulate deployment
-      await new Promise(resolve => setTimeout(resolve, 2000))
-
-      setSuccess(true)
-
-      // Redirect to apps page after 2 seconds
-      setTimeout(() => {
-        router.push('/apps')
-      }, 2000)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Deployment failed')
-    } finally {
-      setDeploying(false)
-    }
+  const handleDownload = () => {
+    const url = URL.createObjectURL(new Blob([yamlContent], { type: 'application/yaml' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'paas.yaml'
+    link.click()
+    URL.revokeObjectURL(url)
   }
 
   return (
@@ -80,8 +49,8 @@ export default function DeployPage() {
                 </Link>
               </Button>
               <div>
-                <h1 className="text-2xl font-bold text-slate-900">Deploy Application</h1>
-                <p className="text-sm text-slate-600">Upload your paas.yaml configuration</p>
+                <h1 className="text-2xl font-bold text-slate-900">Prepare a Deployment</h1>
+                <p className="text-sm text-slate-600">Write your paas.yaml, then deploy it with the CLI</p>
               </div>
             </div>
             <Button variant="outline" asChild>
@@ -102,32 +71,12 @@ export default function DeployPage() {
           <CardContent>
             <ol className="list-decimal list-inside space-y-2 text-sm text-slate-700">
               <li>Create a <code className="bg-slate-100 px-2 py-1 rounded">paas.yaml</code> file with your application configuration</li>
-              <li>Upload the file using the form below or paste the content directly</li>
-              <li>Click "Deploy Application" to start the deployment</li>
+              <li>Upload, paste or generate its content below, and download the result</li>
+              <li>Run <code className="bg-slate-100 px-2 py-1 rounded">shipyard deploy</code> in the folder of the file: the dashboard does not deploy by itself</li>
               <li>Monitor your application from the Applications page</li>
             </ol>
           </CardContent>
         </Card>
-
-        {/* Success Alert */}
-        {success && (
-          <Alert variant="success" className="mb-8">
-            <CheckCircle className="h-4 w-4" />
-            <AlertTitle>Deployment Successful!</AlertTitle>
-            <AlertDescription>
-              Your application has been deployed successfully. Redirecting to applications page...
-            </AlertDescription>
-          </Alert>
-        )}
-
-        {/* Error Alert */}
-        {error && (
-          <Alert variant="destructive" className="mb-8">
-            <AlertCircle className="h-4 w-4" />
-            <AlertTitle>Deployment Failed</AlertTitle>
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
 
         {/* Upload Form */}
         <Card>
@@ -186,8 +135,6 @@ export default function DeployPage() {
                 value={yamlContent}
                 onChange={(e) => {
                   setYamlContent(e.target.value)
-                  setError(null)
-                  setSuccess(false)
                 }}
                 placeholder={`# Example paas.yaml
 app:
@@ -213,37 +160,27 @@ scaling:
               </p>
             </div>
 
-            {/* Deploy Button */}
             <div className="flex items-center justify-between pt-4 border-t">
               <Button
                 variant="outline"
                 onClick={() => {
                   setYamlContent('')
                   setFileName('')
-                  setError(null)
-                  setSuccess(false)
                 }}
-                disabled={deploying}
               >
                 Clear
               </Button>
-              <Button
-                onClick={handleDeploy}
-                disabled={deploying || !yamlContent.trim()}
-                className="gap-2"
-              >
-                {deploying ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Deploying...
-                  </>
-                ) : (
-                  <>
-                    <Upload className="w-4 h-4" />
-                    Deploy Application
-                  </>
-                )}
+              <Button onClick={handleDownload} disabled={!yamlContent.trim()} className="gap-2">
+                <Download className="w-4 h-4" />
+                Download paas.yaml
               </Button>
+            </div>
+
+            <div>
+              <p className="text-sm font-medium text-slate-700 mb-3">
+                Then run this in the folder of the file
+              </p>
+              <pre className="bg-slate-900 text-slate-100 p-4 rounded-lg text-sm select-all">shipyard deploy</pre>
             </div>
           </CardContent>
         </Card>
@@ -356,8 +293,6 @@ health:
                   <YamlGenerator onGenerate={(yaml) => {
                     setYamlContent(yaml)
                     setFileName('generated-paas.yaml')
-                    setError(null)
-                    setSuccess(false)
                   }} />
                 </DialogContent>
               </Dialog>

@@ -14,7 +14,7 @@ La commande `metrics` affiche des métriques détaillées incluant :
 
 - **Utilisation CPU et mémoire** dans le temps
 - **Répartition des métriques par pod**
-- **Taux de requêtes** et temps de réponse
+- **Temps de réponse** des vérifications de santé
 - **Tendances historiques** et statistiques
 
 ## Options
@@ -59,12 +59,12 @@ shipyard metrics --format csv > metrics.csv
 📊 Application Metrics (Last 1h0m0s)
 =====================================
 
-┌───────────────┬──────────┬──────────┬────────────┬────────────┬────────┬──────────┬────────────┐
-│ APP NAME      │ AVG CPU% │ MAX CPU% │ AVG MEM(MB)│ MAX MEM(MB)│ PODS   │ REQ/SEC  │ AVG RESP(ms)│
-├───────────────┼──────────┼──────────┼────────────┼────────────┼────────┼──────────┼────────────┤
-│ web-app       │ 42.5     │ 78.2     │ 256.0      │ 412.8      │ 3      │ 125.5    │ 89.3       │
-│ api-service   │ 65.1     │ 89.7     │ 512.0      │ 724.1      │ 2      │ 89.2     │ 156.8      │
-└───────────────┴──────────┴──────────┴────────────┴────────────┴────────┴──────────┴────────────┘
+┌───────────────┬──────────┬──────────┬────────────┬────────────┬────────┬────────────┐
+│ APP NAME      │ AVG CPU% │ MAX CPU% │ AVG MEM(MB)│ MAX MEM(MB)│ PODS   │ AVG RESP(ms)│
+├───────────────┼──────────┼──────────┼────────────┼────────────┼────────┼────────────┤
+│ web-app       │ 42.5     │ 78.2     │ 256.0      │ 412.8      │ 3      │ 89.3       │
+│ api-service   │ 65.1     │ 89.7     │ 512.0      │ 724.1      │ 2      │ 156.8      │
+└───────────────┴──────────┴──────────┴────────────┴────────────┴────────┴────────────┘
 
 💡 Tip: Use 'shipyard monitor' for real-time monitoring
 ```
@@ -81,7 +81,6 @@ shipyard metrics --format csv > metrics.csv
       "avg_memory_mb": 256.0,
       "max_memory_mb": 412.8,
       "pod_count": 3,
-      "requests_per_second": 125.5,
       "avg_response_time_ms": 89.3,
       "data_points": 120,
       "period_seconds": 3600
@@ -93,9 +92,9 @@ shipyard metrics --format csv > metrics.csv
 ### Format CSV
 
 ```csv
-app_name,avg_cpu_percent,max_cpu_percent,avg_memory_mb,max_memory_mb,pod_count,requests_per_second,avg_response_time_ms,data_points,period_seconds
-web-app,42.5,78.2,256.0,412.8,3,125.5,89.3,120,3600
-api-service,65.1,89.7,512.0,724.1,2,89.2,156.8,118,3600
+app_name,avg_cpu_percent,max_cpu_percent,avg_memory_mb,max_memory_mb,pod_count,avg_response_time_ms,data_points,period_seconds
+web-app,42.5,78.2,256.0,412.8,3,89.3,120,3600
+api-service,65.1,89.7,512.0,724.1,2,156.8,118,3600
 ```
 
 ## Métriques collectées
@@ -115,7 +114,6 @@ api-service,65.1,89.7,512.0,724.1,2,89.2,156.8,118,3600
 - **Pods prêts** : Nombre de pods en état "Ready"
 
 ### Performance (si disponible)
-- **Requêtes par seconde** : Taux de requêtes HTTP
 - **Temps de réponse moyen** : Latence moyenne en millisecondes
 
 ## Périodes supportées

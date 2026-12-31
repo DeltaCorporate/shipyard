@@ -2,383 +2,151 @@ package cmd
 
 import (
 	"fmt"
+	"io"
 	"log"
+	"os"
+	"text/tabwriter"
 	"time"
 
-	"github.com/shipyard/cli/pkg/monitoring"
+	"github.com/shipyard/cli/pkg/database"
+	"github.com/shipyard/cli/pkg/k8s"
+	"github.com/shipyard/cli/pkg/manifests"
 	"github.com/spf13/cobra"
 )
 
+const eventsInterval = 3 * time.Second
+
 var eventsCmd = &cobra.Command{
 	Use:   "events [app-name]",
-	Short: "Show application and cluster events",
-	Long: `Display recent events for applications and cluster resources.
+	Short: "Show the Kubernetes events of your applications",
+	Long: `Show what Kubernetes reports about your applications: pods that start or crash,
+images that cannot be pulled, failed health checks, scaling.
 
-Events include:
-- Deployment updates
-- Pod state changes
-- Service modifications
-- Error conditions
-- Warning messages
+Kubernetes forgets events after a while, usually one hour.
 
 Examples:
-  shipyard events                     # Show all recent events
-  shipyard events my-app              # Show events for specific app
-  shipyard events --follow           # Stream events in real-time
-  shipyard events --since 1h         # Show events from last hour
-  shipyard events --type error       # Show only error events`,
+  shipyard events                     # Events of every app
+  shipyard events my-app              # Events of one app
+  shipyard events my-app --follow     # Keep showing new events
+  shipyard events --type warning      # Only problems`,
+	Args: cobra.MaximumNArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
-		var appName string
-		if len(args) > 0 {
-			appName = args[0]
-		}
-
 		follow, _ := cmd.Flags().GetBool("follow")
 		since, _ := cmd.Flags().GetDuration("since")
 		eventType, _ := cmd.Flags().GetString("type")
-
-		if err := runEvents(appName, follow, since, eventType); err != nil {
+		format, _ := cmd.Flags().GetString("format")
+		if err := runEvents(firstArg(args), follow, since, eventType, format); err != nil {
 			log.Fatalf("Events command failed: %v", err)
 		}
 	},
 }
 
 func init() {
-	eventsCmd.Flags().BoolP("follow", "f", false, "Stream events in real-time")
-	eventsCmd.Flags().DurationP("since", "s", time.Hour, "Show events since specified duration")
-	eventsCmd.Flags().StringP("type", "t", "", "Filter by event type (normal, warning, error)")
+	eventsCmd.Flags().BoolP("follow", "f", false, "Keep showing new events")
+	eventsCmd.Flags().DurationP("since", "s", time.Hour, "Show events since this duration")
+	eventsCmd.Flags().StringP("type", "t", "", "Only show this type (normal, warning)")
+	eventsCmd.Flags().String("format", "table", "Output format (table, json)")
 }
 
-// EventInfo represents an application or cluster event
-type EventInfo struct {
-	Timestamp time.Time
-	AppName   string
-	Component string
-	Type      string
-	Reason    string
-	Message   string
-	Source    string
-	Count     int
-	FirstSeen time.Time
-	LastSeen  time.Time
-}
+func runEvents(appName string, follow bool, since time.Duration, eventType, format string) error {
+	if eventType != "" && eventType != "normal" && eventType != "warning" {
+		return fmt.Errorf("unknown type %q: Kubernetes events are normal or warning, and problems are warnings", eventType)
+	}
+	if format != "table" && format != "json" {
+		return fmt.Errorf("unknown format %q: use table or json", format)
+	}
+	if follow && format == "json" {
+		return fmt.Errorf("--follow only works with the table format")
+	}
 
-func runEvents(appName string, follow bool, since time.Duration, eventType string) error {
-	// Initialize monitoring collector
-	collector, err := monitoring.NewCollector()
+	client, err := k8s.NewClient()
 	if err != nil {
-		return fmt.Errorf("failed to initialize monitoring: %w", err)
+		return err
 	}
-	defer collector.Close()
-
-	if follow {
-		return runEventsFollow(collector, appName, eventType)
+	name := ""
+	if appName == "" {
+		client = client.InNamespace(os.Getenv("SHIPYARD_NAMESPACE")) // every namespace when empty
+	} else {
+		db, err := database.NewDB()
+		if err != nil {
+			return err
+		}
+		client, name, err = manifests.LocateApp(client, db, appName)
+		db.Close()
+		if err != nil {
+			return err
+		}
 	}
 
-	events, err := getEvents(collector, appName, since, eventType)
+	start := time.Now().Add(-since)
+	read := func() ([]k8s.AppEvent, error) {
+		events, err := client.AppEvents(name)
+		return selectEvents(events, eventType, start), err
+	}
+	events, err := read()
 	if err != nil {
-		return fmt.Errorf("failed to get events: %w", err)
+		return err
+	}
+	if !follow {
+		if format == "json" {
+			return writeJSON(os.Stdout, events)
+		}
+		if len(events) == 0 {
+			fmt.Printf("No events in the last %v. Kubernetes forgets them after a while, usually one hour.\n", since)
+			return nil
+		}
+		return writeEventsTable(os.Stdout, events)
 	}
 
-	displayEventsTable(events, appName, since, eventType)
-	return nil
-}
-
-func runEventsFollow(collector *monitoring.Collector, appName, eventType string) error {
-	fmt.Printf("🔍 Streaming events (press Ctrl+C to stop)\n")
-	if appName != "" {
-		fmt.Printf("Filtering for app: %s\n", appName)
-	}
-	if eventType != "" {
-		fmt.Printf("Filtering for type: %s\n", eventType)
-	}
-	fmt.Println()
-
-	lastEventTime := time.Now()
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
-
+	fmt.Fprintln(os.Stderr, "Showing new events, press Ctrl+C to stop")
+	seen := printNewEvents(os.Stdout, events, nil)
 	for {
-		select {
-		case <-ticker.C:
-			// Get new events since last check
-			newEvents, err := getEventsSince(collector, appName, lastEventTime, eventType)
-			if err != nil {
-				fmt.Printf("Error getting events: %v\n", err)
-				continue
-			}
-
-			// Display new events
-			for _, event := range newEvents {
-				displaySingleEvent(event)
-				if event.Timestamp.After(lastEventTime) {
-					lastEventTime = event.Timestamp
-				}
-			}
+		time.Sleep(eventsInterval)
+		events, err := read()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "⚠️  %v\n", err)
+			continue
 		}
+		seen = printNewEvents(os.Stdout, events, seen)
 	}
 }
 
-func getEvents(collector *monitoring.Collector, appName string, since time.Duration, eventType string) ([]EventInfo, error) {
-	// This would normally query Kubernetes events and application events from the database
-	// For now, return sample data
-
-	now := time.Now()
-	events := []EventInfo{
-		{
-			Timestamp: now.Add(-10 * time.Minute),
-			AppName:   "web-app",
-			Component: "deployment",
-			Type:      "normal",
-			Reason:    "ScalingReplicaSet",
-			Message:   "Scaled up replica set web-app-7d4b9c8f5c to 3",
-			Source:    "deployment-controller",
-			Count:     1,
-			FirstSeen: now.Add(-10 * time.Minute),
-			LastSeen:  now.Add(-10 * time.Minute),
-		},
-		{
-			Timestamp: now.Add(-15 * time.Minute),
-			AppName:   "api-service",
-			Component: "pod",
-			Type:      "warning",
-			Reason:    "BackOff",
-			Message:   "Back-off restarting failed container api-service in pod api-service-6b8f4d9c7a-xyz12",
-			Source:    "kubelet",
-			Count:     3,
-			FirstSeen: now.Add(-25 * time.Minute),
-			LastSeen:  now.Add(-15 * time.Minute),
-		},
-		{
-			Timestamp: now.Add(-20 * time.Minute),
-			AppName:   "api-service",
-			Component: "deployment",
-			Type:      "normal",
-			Reason:    "DeploymentRollout",
-			Message:   "Deployment has minimum availability. Replica set api-service-6b8f4d9c7a has 2 available replicas",
-			Source:    "deployment-controller",
-			Count:     1,
-			FirstSeen: now.Add(-20 * time.Minute),
-			LastSeen:  now.Add(-20 * time.Minute),
-		},
-		{
-			Timestamp: now.Add(-30 * time.Minute),
-			AppName:   "worker",
-			Component: "pod",
-			Type:      "error",
-			Reason:    "FailedMount",
-			Message:   "Unable to attach or mount volumes: unmounted volumes=[config], unattached volumes=[config default-token]: timed out waiting for the condition",
-			Source:    "kubelet",
-			Count:     1,
-			FirstSeen: now.Add(-30 * time.Minute),
-			LastSeen:  now.Add(-30 * time.Minute),
-		},
-		{
-			Timestamp: now.Add(-45 * time.Minute),
-			AppName:   "web-app",
-			Component: "service",
-			Type:      "normal",
-			Reason:    "ServiceCreated",
-			Message:   "Service web-app created successfully",
-			Source:    "service-controller",
-			Count:     1,
-			FirstSeen: now.Add(-45 * time.Minute),
-			LastSeen:  now.Add(-45 * time.Minute),
-		},
-		{
-			Timestamp: now.Add(-1 * time.Hour),
-			AppName:   "database",
-			Component: "pod",
-			Type:      "warning",
-			Reason:    "HighMemoryUsage",
-			Message:   "Pod database-0 is using 95% of allocated memory",
-			Source:    "monitoring-system",
-			Count:     1,
-			FirstSeen: now.Add(-1 * time.Hour),
-			LastSeen:  now.Add(-1 * time.Hour),
-		},
-	}
-
-	// Filter by app name
-	if appName != "" {
-		var filtered []EventInfo
-		for _, event := range events {
-			if event.AppName == appName {
-				filtered = append(filtered, event)
-			}
-		}
-		events = filtered
-	}
-
-	// Filter by time period
-	cutoff := now.Add(-since)
-	var timeFiltered []EventInfo
+func selectEvents(events []k8s.AppEvent, eventType string, since time.Time) []k8s.AppEvent {
+	selected := []k8s.AppEvent{} // an empty list is [] in JSON, not null
 	for _, event := range events {
-		if event.Timestamp.After(cutoff) {
-			timeFiltered = append(timeFiltered, event)
+		if !event.Time.Before(since) && (eventType == "" || event.Type == eventType) {
+			selected = append(selected, event)
 		}
 	}
-	events = timeFiltered
-
-	// Filter by event type
-	if eventType != "" {
-		var typeFiltered []EventInfo
-		for _, event := range events {
-			if event.Type == eventType {
-				typeFiltered = append(typeFiltered, event)
-			}
-		}
-		events = typeFiltered
-	}
-
-	// Sort by timestamp (most recent first)
-	for i := 0; i < len(events)-1; i++ {
-		for j := i + 1; j < len(events); j++ {
-			if events[i].Timestamp.Before(events[j].Timestamp) {
-				events[i], events[j] = events[j], events[i]
-			}
-		}
-	}
-
-	return events, nil
+	return selected
 }
 
-func getEventsSince(collector *monitoring.Collector, appName string, since time.Time, eventType string) ([]EventInfo, error) {
-	// Get all events and filter by timestamp
-	allEvents, err := getEvents(collector, appName, time.Since(since)+time.Minute, eventType)
-	if err != nil {
-		return nil, err
-	}
-
-	var newEvents []EventInfo
-	for _, event := range allEvents {
-		if event.Timestamp.After(since) {
-			newEvents = append(newEvents, event)
-		}
-	}
-
-	return newEvents, nil
-}
-
-func displayEventsTable(events []EventInfo, appName string, since time.Duration, eventType string) {
-	if len(events) == 0 {
-		fmt.Printf("📅 No events found")
-		if appName != "" {
-			fmt.Printf(" for %s", appName)
-		}
-		if eventType != "" {
-			fmt.Printf(" of type %s", eventType)
-		}
-		fmt.Printf(" in the last %v\n", since)
-		return
-	}
-
-	title := fmt.Sprintf("📅 Recent Events (Last %v)", since)
-	if appName != "" {
-		title = fmt.Sprintf("📅 Events for %s (Last %v)", appName, since)
-	}
-	if eventType != "" {
-		title += fmt.Sprintf(" - Type: %s", eventType)
-	}
-
-	fmt.Println(title)
-	fmt.Println("=" + fmt.Sprintf("%*s", len(title)-1, ""))
-	fmt.Println()
-
-	// Header
-	fmt.Printf("┌%-20s┬%-12s┬%-12s┬%-10s┬%-18s┬%-40s┐\n",
-		"────────────────────", "────────────", "────────────", "──────────", "──────────────────", "────────────────────────────────────────")
-	fmt.Printf("│%-20s│%-12s│%-12s│%-10s│%-18s│%-40s│\n",
-		"TIME", "APP", "COMPONENT", "TYPE", "REASON", "MESSAGE")
-	fmt.Printf("├%-20s┼%-12s┼%-12s┼%-10s┼%-18s┼%-40s┤\n",
-		"────────────────────", "────────────", "────────────", "──────────", "──────────────────", "────────────────────────────────────────")
-
-	// Data rows
+// printNewEvents writes the events that were not seen yet, and returns the ones to skip next time.
+func printNewEvents(out io.Writer, events []k8s.AppEvent, seen map[string]bool) map[string]bool {
+	now := map[string]bool{}
 	for _, event := range events {
-		typeIcon := "ℹ️"
-		switch event.Type {
-		case "warning":
-			typeIcon = "⚠️"
-		case "error":
-			typeIcon = "❌"
-		case "normal":
-			typeIcon = "✅"
-		}
-
-		timeStr := event.Timestamp.Format("15:04:05 Jan 02")
-		countStr := ""
-		if event.Count > 1 {
-			countStr = fmt.Sprintf(" (x%d)", event.Count)
-		}
-
-		fmt.Printf("│%-20s│%-12s│%-12s│%s %-8s│%-18s│%-40s│\n",
-			timeStr,
-			truncateString(event.AppName, 12),
-			truncateString(event.Component, 12),
-			typeIcon,
-			truncateString(event.Type, 7),
-			truncateString(event.Reason+countStr, 18),
-			truncateString(event.Message, 40),
-		)
-	}
-
-	fmt.Printf("└%-20s┴%-12s┴%-12s┴%-10s┴%-18s┴%-40s┘\n",
-		"────────────────────", "────────────", "────────────", "──────────", "──────────────────", "────────────────────────────────────────")
-
-	// Summary
-	normalCount := 0
-	warningCount := 0
-	errorCount := 0
-	for _, event := range events {
-		switch event.Type {
-		case "normal":
-			normalCount++
-		case "warning":
-			warningCount++
-		case "error":
-			errorCount++
+		now[event.ID] = true
+		if !seen[event.ID] {
+			fmt.Fprintf(out, "%s  %-7s  %s  %s%s: %s\n", event.Time.Local().Format("15:04:05"), event.Type,
+				event.Object, event.Reason, times(event), event.Message)
 		}
 	}
-
-	fmt.Printf("\n📊 Summary: %d total events", len(events))
-	if normalCount > 0 {
-		fmt.Printf(", %d normal", normalCount)
-	}
-	if warningCount > 0 {
-		fmt.Printf(", %d warnings", warningCount)
-	}
-	if errorCount > 0 {
-		fmt.Printf(", %d errors", errorCount)
-	}
-	fmt.Println()
-
-	fmt.Printf("💡 Tip: Use --follow to stream events in real-time\n")
+	return now
 }
 
-func displaySingleEvent(event EventInfo) {
-	typeIcon := "ℹ️"
-	switch event.Type {
-	case "warning":
-		typeIcon = "⚠️"
-	case "error":
-		typeIcon = "❌"
-	case "normal":
-		typeIcon = "✅"
+func writeEventsTable(out io.Writer, events []k8s.AppEvent) error {
+	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(table, "TIME\tTYPE\tAPP\tOBJECT\tREASON\tMESSAGE")
+	for _, event := range events {
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s%s\t%s\n", event.Time.Local().Format("Jan 02 15:04:05"), event.Type,
+			event.App, event.Kind+"/"+event.Object, event.Reason, times(event), event.Message)
 	}
+	return table.Flush()
+}
 
-	timeStr := event.Timestamp.Format("15:04:05")
-	countStr := ""
+func times(event k8s.AppEvent) string {
 	if event.Count > 1 {
-		countStr = fmt.Sprintf(" (x%d)", event.Count)
+		return fmt.Sprintf(" (x%d)", event.Count)
 	}
-
-	fmt.Printf("[%s] %s [%s/%s] %s%s: %s\n",
-		timeStr,
-		typeIcon,
-		event.AppName,
-		event.Component,
-		event.Reason,
-		countStr,
-		event.Message,
-	)
+	return ""
 }

@@ -186,29 +186,26 @@ func runCollectDaemon(interval time.Duration, appFilter []string) error {
 func collectIteration(collector *monitoring.Collector, appFilter []string, iteration int) {
 	timestamp := time.Now().Format("15:04:05")
 
-	var appName string
-	if len(appFilter) > 0 {
-		// For simplicity, collect first app in filter
-		// In production, you'd loop through all
-		appName = appFilter[0]
+	if len(appFilter) == 0 {
+		appFilter = []string{""} // every app
 	}
-
 	start := time.Now()
-	err := collector.CollectMetrics(appName)
+	count := 0
+	for _, appName := range appFilter {
+		apps, err := collector.GetAppsToMonitor(appName)
+		if err == nil && appName != "" && len(apps) == 0 {
+			err = fmt.Errorf("no app named %s was deployed from this machine", appName)
+		}
+		if err == nil {
+			err = collector.CollectMetrics(appName)
+		}
+		if err != nil {
+			fmt.Printf("[%s] ❌ Collection #%d failed: %v\n", timestamp, iteration, err)
+			continue
+		}
+		count += len(apps)
+	}
 	elapsed := time.Since(start)
-
-	if err != nil {
-		fmt.Printf("[%s] ❌ Collection #%d failed: %v (took %v)\n",
-			timestamp, iteration, err, elapsed.Round(time.Millisecond))
-		return
-	}
-
-	// Get apps count
-	apps, err := collector.GetAppsToMonitor(appName)
-	if err != nil {
-		fmt.Printf("[%s] ⚠️  Collection #%d succeeded but failed to query apps: %v\n", timestamp, iteration, err)
-		return
-	}
 
 	// Get total active alerts
 	alertCount, err := collector.GetTotalActiveAlerts()
@@ -222,5 +219,5 @@ func collectIteration(collector *monitoring.Collector, appFilter []string, itera
 	}
 
 	fmt.Printf("[%s] ✅ Collection #%d: %d apps, %v%s\n",
-		timestamp, iteration, len(apps), elapsed.Round(time.Millisecond), alertsStr)
+		timestamp, iteration, count, elapsed.Round(time.Millisecond), alertsStr)
 }

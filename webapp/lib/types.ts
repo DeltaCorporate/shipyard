@@ -35,7 +35,6 @@ export interface AppMetrics {
   cpu_usage: number;
   memory_usage: number;
   pods: number;
-  requests_per_second?: number;
 }
 
 export interface HealthCheck {
@@ -67,36 +66,6 @@ export interface MonitoringSummary {
   deployments_today: number;
   cluster_cpu_usage: number;
   cluster_memory_usage: number;
-}
-
-export interface DeploymentConfig {
-  name: string;
-  image: string;
-  port: number;
-  namespace?: string;
-  service: {
-    type: 'ClusterIP' | 'NodePort' | 'LoadBalancer';
-    external_port?: number;
-  };
-  cicd?: {
-    enabled: boolean;
-    image_tag?: string;
-  };
-  resources: {
-    cpu: string;
-    memory: string;
-  };
-  scaling: {
-    min: number;
-    max: number;
-    target_cpu: number;
-  };
-  env?: Record<string, string>;
-  domains?: string[];
-  health?: {
-    liveness_path: string;
-    readiness_path: string;
-  };
 }
 
 export interface ApiError {

@@ -159,6 +159,7 @@ func TestBrokenVersionFailsTheDeploy(t *testing.T) {
 
 			check(t, expectHosts(name, host))
 			check(t, expectServedBy(host, name))
+			check(t, u.expectOutput(dir, "Pod/"+name+"-", "events", name, "--type", "warning"))
 
 			// The failed version is not offered as a rollback target.
 			out, err := u.shipyard(dir, time.Minute, "rollback")
@@ -167,6 +168,22 @@ func TestBrokenVersionFailsTheDeploy(t *testing.T) {
 				t.Errorf("rollback should offer the first version only:\n%s", out)
 			}
 		})
+	}
+}
+
+// Nothing may be shown that does not come from the cluster or the database.
+func TestNoMadeUpData(t *testing.T) {
+	t.Parallel()
+	u := newUser(t)
+	for _, args := range [][]string{{"alerts", "list", "--format", "json"}, {"alerts", "history", "--format", "json"}} {
+		out, err := u.shipyard(t.TempDir(), time.Minute, args...)
+		check(t, err)
+		if strings.TrimSpace(out) != "[]" {
+			t.Errorf("%v: %s", args, out)
+		}
+	}
+	if _, err := u.shipyard(t.TempDir(), time.Minute, "alerts", "resolve", "1"); err == nil {
+		t.Error("an alert that does not exist was resolved")
 	}
 }
 

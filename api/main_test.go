@@ -182,3 +182,47 @@ func TestProgramRefusesUnsafeStarts(t *testing.T) {
 		}
 	}
 }
+
+func TestDashboardShowsTheRealState(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	db, err := database.NewDB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.SaveAlert("blog", "cpu_high", 80, 90, "warning", "CPU"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AcknowledgeAlert(1); err != nil {
+		t.Fatal(err)
+	}
+	get := func(path string) string {
+		request := httptest.NewRequest(http.MethodGet, path, nil)
+		request.Host = "localhost"
+		response := httptest.NewRecorder()
+		newHandler(db, "", nil).ServeHTTP(response, request)
+		return response.Body.String()
+	}
+	if got := get("/api/alerts"); !strings.Contains(got, `"status":"acknowledged"`) {
+		t.Errorf("alerts: %s", got)
+	}
+	if _, err := db.GetConnection().Exec(`INSERT INTO deployments
+		(app_id, version, image, image_tag, image_hash, config_json, config_hash, status, deployed_at)
+		VALUES (1, 'v1', '', '', '', '{}', '', 'success', ?)`, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if got := get("/api/monitoring/summary"); !strings.Contains(got, `"deployments_today":1`) {
+		t.Errorf("summary: %s", got)
+	}
+	for _, step := range []struct{ metric, pod, want string }{
+		{"pods", "", `"status":"unknown"`}, {"cpu", "blog-1", `"status":"unknown"`}, {"replicas_ready", "", `"status":"running"`},
+	} {
+		if _, err := db.GetConnection().Exec(`INSERT INTO metrics (app_id, metric_type, value, unit, pod_name, timestamp)
+			VALUES (1, ?, 2, '', ?, datetime('now'))`, step.metric, step.pod); err != nil {
+			t.Fatal(err)
+		}
+		if got := get("/api/apps"); !strings.Contains(got, step.want) {
+			t.Errorf("after %s: %s", step.metric, got)
+		}
+	}
+}

@@ -21,48 +21,25 @@ func NewAlertsHandler(db *database.DB) *AlertsHandler {
 
 // ListAlerts returns all active alerts
 func (h *AlertsHandler) ListAlerts(w http.ResponseWriter, r *http.Request) {
-	// Get active alerts with app names via JOIN
-	conn := h.db.GetConnection()
-	rows, err := conn.Query(`
-		SELECT al.id, a.name, al.alert_type, al.threshold, al.current_value,
-		       al.severity, al.status, al.message, al.created_at
-		FROM alerts al
-		JOIN apps a ON al.app_id = a.id
-		WHERE al.status = 'active'
-		ORDER BY
-			CASE al.severity
-				WHEN 'critical' THEN 1
-				WHEN 'warning' THEN 2
-				WHEN 'info' THEN 3
-			END,
-			al.created_at DESC
-	`)
+	alerts, err := activeAlerts(h.db)
 	if err != nil {
 		respondError(w, "Failed to fetch alerts", http.StatusInternalServerError)
 		return
 	}
-	defer rows.Close()
+	respondJSON(w, alerts, http.StatusOK)
+}
 
-	var response []models.Alert
-	for rows.Next() {
-		var alert models.Alert
-		if err := rows.Scan(
-			&alert.ID,
-			&alert.AppName,
-			&alert.AlertType,
-			&alert.Threshold,
-			&alert.CurrentValue,
-			&alert.Severity,
-			&alert.Status,
-			&alert.Message,
-			&alert.CreatedAt,
-		); err != nil {
-			continue
-		}
-		response = append(response, alert)
+func activeAlerts(db *database.DB) ([]models.Alert, error) {
+	rows, err := db.GetAlerts("", true)
+	alerts := []models.Alert{}
+	for _, row := range rows {
+		alerts = append(alerts, models.Alert{
+			ID: row.ID, AppName: row.AppName, AlertType: row.AlertType, Threshold: row.Threshold,
+			CurrentValue: row.CurrentValue, Severity: row.Severity, Status: row.State(), Message: row.Message,
+			CreatedAt: row.CreatedAt, AcknowledgedAt: row.AcknowledgedAt,
+		})
 	}
-
-	respondJSON(w, response, http.StatusOK)
+	return alerts, err
 }
 
 // ResolveAlert marks an alert as resolved

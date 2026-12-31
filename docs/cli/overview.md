@@ -41,7 +41,7 @@ All commands support these global flags:
 | [`monitor`](/cli/monitor) | Real-time monitoring dashboard |
 | [`metrics`](/cli/metrics) | View detailed application metrics |
 | [`health`](/cli/health) | Check application health status |
-| [`alerts`](/cli/alerts) | Manage alerts and notifications |
+| [`alerts`](/cli/alerts) | Show and resolve alerts |
 | [`events`](/cli/events) | View Kubernetes events |
 
 ## Basic Workflow
