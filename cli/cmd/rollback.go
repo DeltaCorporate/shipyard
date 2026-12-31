@@ -68,7 +68,7 @@ func runRollback(targetIdentifier string) error {
 	fmt.Printf("🎯 Rolling back to:\n")
 	fmt.Printf("   Version: %s\n", targetVersion.Version)
 	fmt.Printf("   Image: %s\n", targetVersion.Image)
-	fmt.Printf("   Deployed: %s\n", targetVersion.Timestamp.Format("2006-01-02 15:04:05"))
+	fmt.Printf("   Deployed: %s\n", targetVersion.Timestamp.Local().Format("2006-01-02 15:04:05"))
 
 	// Update current config with target version's image
 	config.App.Image = targetVersion.Image
@@ -192,7 +192,7 @@ func runRollbackInteractive() error {
 				version.Version,
 				version.ImageTag,
 				statusIcon,
-				version.Timestamp.Format("2006-01-02 15:04"),
+				version.Timestamp.Local().Format("2006-01-02 15:04"),
 			)
 		}
 	}
@@ -224,7 +224,7 @@ func runRollbackInteractive() error {
 	fmt.Printf("\n🎯 Rollback Details:\n")
 	fmt.Printf("   From: %s (%s)\n", config.App.Image, "current")
 	fmt.Printf("   To: %s (%s)\n", selectedVersion.Image, selectedVersion.Version)
-	fmt.Printf("   Deployed: %s\n", selectedVersion.Timestamp.Format("2006-01-02 15:04:05"))
+	fmt.Printf("   Deployed: %s\n", selectedVersion.Timestamp.Local().Format("2006-01-02 15:04:05"))
 
 	// Confirm rollback
 	fmt.Print("\n⚠️  Are you sure you want to rollback? (y/N): ")

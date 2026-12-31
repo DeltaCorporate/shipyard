@@ -29,9 +29,10 @@ type DeploymentVersion struct {
 // VersionGenerator is a function that generates a version string
 type VersionGenerator func() string
 
-// defaultVersionGenerator generates a version based on Unix timestamp
+// defaultVersionGenerator generates a version based on the current time. It uses
+// milliseconds because versions must be unique, even for two deploys in the same second.
 func defaultVersionGenerator() string {
-	return fmt.Sprintf("v%d", time.Now().Unix())
+	return fmt.Sprintf("v%d", time.Now().UnixMilli())
 }
 
 // VersionManager handles deployment versioning with SQLite
@@ -59,7 +60,7 @@ func NewVersionManager(appName string) *VersionManager {
 // GenerateVersion creates a new deployment version
 func (vm *VersionManager) GenerateVersion(config *Config) (*DeploymentVersion, error) {
 	// Generate version using the version generator
-	now := time.Now()
+	now := time.Now().UTC()
 	version := vm.versionGenerator()
 
 	// Extract image tag from image
@@ -121,7 +122,7 @@ func (vm *VersionManager) SaveVersion(version *DeploymentVersion) error {
 		version.ConfigHash,
 		version.Status,
 		version.RollbackTo,
-		version.Timestamp,
+		version.Timestamp.UTC(), // the driver cannot read every time zone back
 	)
 	if err != nil {
 		return fmt.Errorf("failed to save deployment version: %w", err)
@@ -147,7 +148,7 @@ func (vm *VersionManager) LoadVersionHistory() ([]*DeploymentVersion, error) {
 			deployed_at, completed_at, error_message
 		FROM deployment_history 
 		WHERE app_name = ?
-		ORDER BY deployed_at DESC
+		ORDER BY id DESC
 		LIMIT 50`
 
 	rows, err := vm.db.GetConnection().Query(query, vm.appName)
@@ -212,7 +213,7 @@ func (vm *VersionManager) LoadVersionHistory() ([]*DeploymentVersion, error) {
 
 // UpdateVersionStatus updates the status of a deployment version
 func (vm *VersionManager) UpdateVersionStatus(version, status string) error {
-	now := time.Now()
+	now := time.Now().UTC()
 
 	query := `
 		UPDATE deployments 
@@ -243,7 +244,7 @@ func (vm *VersionManager) UpdateVersionError(version, errorMessage string) error
 		SET status = 'failed', completed_at = ?, error_message = ?
 		WHERE version = ? AND app_id = (SELECT id FROM apps WHERE name = ?)`
 
-	_, err := vm.db.GetConnection().Exec(query, time.Now(), errorMessage, version, vm.appName)
+	_, err := vm.db.GetConnection().Exec(query, time.Now().UTC(), errorMessage, version, vm.appName)
 	if err != nil {
 		return fmt.Errorf("failed to update deployment error: %w", err)
 	}
@@ -260,7 +261,7 @@ func (vm *VersionManager) GetLatestSuccessfulVersion() (*DeploymentVersion, erro
 			deployed_at, completed_at, error_message
 		FROM deployment_history 
 		WHERE app_name = ? AND status = 'success'
-		ORDER BY deployed_at DESC
+		ORDER BY id DESC
 		LIMIT 1`
 
 	var version DeploymentVersion
@@ -320,7 +321,7 @@ func (vm *VersionManager) GetVersionByIdentifier(identifier string) (*Deployment
 			deployed_at, completed_at, error_message
 		FROM deployment_history 
 		WHERE app_name = ? AND (version = ? OR image_tag = ?)
-		ORDER BY deployed_at DESC
+		ORDER BY id DESC
 		LIMIT 1`
 
 	var version DeploymentVersion
@@ -380,7 +381,7 @@ func (vm *VersionManager) ListVersions(limit int) ([]*DeploymentVersion, error) 
 			deployed_at, completed_at, error_message
 		FROM deployment_history 
 		WHERE app_name = ?
-		ORDER BY deployed_at DESC`
+		ORDER BY id DESC`
 
 	if limit > 0 {
 		query += fmt.Sprintf(" LIMIT %d", limit)
@@ -469,11 +470,17 @@ func (vm *VersionManager) generateConfigHash(config *Config) (string, error) {
 	return fmt.Sprintf("%x", hash)[:12], nil
 }
 
-// extractImageTag extracts tag from image name
+// extractImageTag returns the tag of an image reference, or its digest when it has no tag.
 func extractImageTag(image string) string {
-	parts := strings.Split(image, ":")
-	if len(parts) > 1 {
-		return parts[len(parts)-1]
+	name, digest, _ := strings.Cut(image, "@")
+
+	// A colon before the last slash belongs to the registry port, not to the tag.
+	name = name[strings.LastIndex(name, "/")+1:]
+	if _, tag, ok := strings.Cut(name, ":"); ok {
+		return tag
+	}
+	if digest != "" {
+		return digest
 	}
 	return "latest"
 }

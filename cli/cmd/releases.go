@@ -52,20 +52,20 @@ func runReleases() error {
 	fmt.Printf("📋 Deployment History for %s:\n\n", config.App.Name)
 
 	// Table header
-	fmt.Printf("┌%-12s┬%-20s┬%-15s┬%-10s┬%-20s┬%-15s┐\n",
-		strings.Repeat("─", 12), strings.Repeat("─", 20), strings.Repeat("─", 15),
+	fmt.Printf("┌%-24s┬%-20s┬%-15s┬%-10s┬%-20s┬%-15s┐\n",
+		strings.Repeat("─", 24), strings.Repeat("─", 20), strings.Repeat("─", 15),
 		strings.Repeat("─", 10), strings.Repeat("─", 20), strings.Repeat("─", 15))
-	fmt.Printf("│%-12s│%-20s│%-15s│%-10s│%-20s│%-15s│\n",
+	fmt.Printf("│%-24s│%-20s│%-15s│%-10s│%-20s│%-15s│\n",
 		"VERSION", "IMAGE TAG", "STATUS", "AGE", "DEPLOYED AT", "ROLLBACK FROM")
-	fmt.Printf("├%-12s┼%-20s┼%-15s┼%-10s┼%-20s┼%-15s┤\n",
-		strings.Repeat("─", 12), strings.Repeat("─", 20), strings.Repeat("─", 15),
+	fmt.Printf("├%-24s┼%-20s┼%-15s┼%-10s┼%-20s┼%-15s┤\n",
+		strings.Repeat("─", 24), strings.Repeat("─", 20), strings.Repeat("─", 15),
 		strings.Repeat("─", 10), strings.Repeat("─", 20), strings.Repeat("─", 15))
 
 	// Current deployment indicator
 	for i, version := range versions {
 		statusIcon := getStatusIcon(version.Status)
 		age := formatAge(time.Since(version.Timestamp))
-		deployedAt := version.Timestamp.Format("2006-01-02 15:04")
+		deployedAt := version.Timestamp.Local().Format("2006-01-02 15:04")
 
 		// Truncate long image tags
 		imageTag := version.ImageTag
@@ -79,25 +79,17 @@ func runReleases() error {
 			currentMarker = " (current)"
 		}
 
-		rollbackFrom := ""
-		if version.RollbackTo != "" {
-			rollbackFrom = version.RollbackTo
-			if len(rollbackFrom) > 13 {
-				rollbackFrom = rollbackFrom[:10] + "..."
-			}
-		}
-
-		fmt.Printf("│%-12s│%-20s│%-15s│%-10s│%-20s│%-15s│\n",
+		fmt.Printf("│%-24s│%-20s│%-15s│%-10s│%-20s│%-15s│\n",
 			version.Version+currentMarker,
 			imageTag,
 			statusIcon+" "+version.Status,
 			age,
 			deployedAt,
-			rollbackFrom)
+			version.RollbackTo)
 	}
 
-	fmt.Printf("└%-12s┴%-20s┴%-15s┴%-10s┴%-20s┴%-15s┘\n",
-		strings.Repeat("─", 12), strings.Repeat("─", 20), strings.Repeat("─", 15),
+	fmt.Printf("└%-24s┴%-20s┴%-15s┴%-10s┴%-20s┴%-15s┘\n",
+		strings.Repeat("─", 24), strings.Repeat("─", 20), strings.Repeat("─", 15),
 		strings.Repeat("─", 10), strings.Repeat("─", 20), strings.Repeat("─", 15))
 
 	fmt.Printf("\n💡 Usage:\n")

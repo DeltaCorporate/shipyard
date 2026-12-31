@@ -172,7 +172,7 @@ func TestDeployFromParis(t *testing.T) {
 	u.tz = "Europe/Paris"
 	name := unique("e2e-paris")
 	cleanNamespaces(t, name)
-	knownBug(t, "SHIP-10", "metadata.labels: Invalid value", u.deploy(u.app(name, whoami(name, imageV1, 80, ""))))
+	check(t, u.deploy(u.app(name, whoami(name, imageV1, 80, ""))))
 }
 
 func (u *user) expectOutput(dir, want string, args ...string) error {

@@ -15,15 +15,17 @@ metadata:
   labels:
     app: {{ .App.GetDNSName }}
     managed-by: shipyard
-    {{- if .Version }}
+  {{- if .Version }}
+  # Annotations, not labels: labels refuse characters found in dates and image references.
+  annotations:
     shipyard.version: "{{ .Version.Version }}"
     shipyard.image-tag: "{{ .Version.ImageTag }}"
     shipyard.image-hash: "{{ .Version.ImageHash }}"
-    shipyard.deployed-at: "{{ .Version.Timestamp.Format "2006-01-02T15-04-05Z07-00" }}"
+    shipyard.deployed-at: "{{ .Version.Timestamp.UTC.Format "2006-01-02T15:04:05Z07:00" }}"
     {{- if .Version.RollbackTo }}
     shipyard.rollback-from: "{{ .Version.RollbackTo }}"
     {{- end }}
-    {{- end }}
+  {{- end }}
 spec:
   replicas: {{ .Scaling.Min }}
   selector:
