@@ -264,7 +264,7 @@ func TestStatusLogsAndDelete(t *testing.T) {
 func TestDeleteKeepsWhatBelongsToOthers(t *testing.T) {
 	t.Parallel()
 	mine, theirs := newUser(t), newUser(t)
-	name, team := unique("e2e-namesake"), unique("e2e-team")
+	name, team := unique("e2e-namesake"), unique("e2e-namesake-team")
 	cleanNamespaces(t, name, team)
 
 	theirs.mustDeploy(theirs.app(name, whoami(name, imageV1, 80, "")))
