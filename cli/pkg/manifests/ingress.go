@@ -22,6 +22,9 @@ func (g *Generator) UpdateIngress() error {
 	if g.rollback {
 		return g.restoreIngress(domainManager)
 	}
+	if err := g.forgetInterruptedRollback(); err != nil {
+		return err
+	}
 
 	// "domains: []" removes them all
 	if g.config.Domains != nil {
@@ -48,9 +51,10 @@ func (g *Generator) UpdateIngress() error {
 // in FinishRollback: after a rollback that fails, the next deploy must publish those of now.
 func (g *Generator) restoreIngress(domainManager *domains.Manager) error {
 	hosts := g.config.Domains
-	if g.restored != nil {
+	if g.restored != nil && g.restored.Domains != nil {
 		hosts = g.restored.Domains
-	} else if hosts == nil {
+	}
+	if hosts == nil {
 		fmt.Println("⚠️  The domains of this version are not known: those of now stay")
 		_, err := g.writeIngress(domainManager)
 		return err
@@ -74,7 +78,7 @@ func (g *Generator) restoreIngress(domainManager *domains.Manager) error {
 	if err != nil || written {
 		return err
 	}
-	return g.markIngressRemoved()
+	return g.markIngressRemoved(markOfRollback)
 }
 
 // FinishRollback saves the domains that a rollback published, or forgets them if it failed.
@@ -83,11 +87,7 @@ func (g *Generator) FinishRollback(success bool) error {
 		return nil
 	}
 	if !success {
-		err := os.Remove(filepath.Join(g.outputDir, "apps", g.config.App.Name, k8s.RemovedIngressFile))
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
+		return g.forgetInterruptedRollback()
 	}
 	domainManager, err := domains.NewManager()
 	if err != nil {
@@ -95,6 +95,23 @@ func (g *Generator) FinishRollback(success bool) error {
 	}
 	defer domainManager.Close()
 	return domainManager.SyncDomainsFromConfig(g.config.App.Name, g.restoredHosts)
+}
+
+// markOfRollback, in RemovedIngressFile, tells that only a rollback wanted to remove the ingress.
+const markOfRollback = "rollback"
+
+// forgetInterruptedRollback prevents a deploy from removing the ingress for a rollback that did
+// not finish.
+func (g *Generator) forgetInterruptedRollback() error {
+	file := filepath.Join(g.outputDir, "apps", g.config.App.Name, k8s.RemovedIngressFile)
+	reason, err := os.ReadFile(file)
+	if err == nil && string(reason) == markOfRollback {
+		err = os.Remove(file)
+	}
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
 }
 
 // removeOldDomains removes the domains that paas.yaml had before.
@@ -139,15 +156,15 @@ func (g *Generator) GenerateIngress() error {
 	if err != nil || written {
 		return err
 	}
-	return g.markIngressRemoved()
+	return g.markIngressRemoved("")
 }
 
-func (g *Generator) markIngressRemoved() error {
+func (g *Generator) markIngressRemoved(reason string) error {
 	appDir := filepath.Join(g.outputDir, "apps", g.config.App.Name)
 	if err := os.MkdirAll(appDir, 0700); err != nil {
 		return fmt.Errorf("failed to create app directory %s: %w", appDir, err)
 	}
-	return os.WriteFile(filepath.Join(appDir, k8s.RemovedIngressFile), nil, 0600)
+	return os.WriteFile(filepath.Join(appDir, k8s.RemovedIngressFile), []byte(reason), 0600)
 }
 
 // writeIngress reports whether the app has domains.

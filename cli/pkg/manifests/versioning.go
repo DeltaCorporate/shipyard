@@ -498,7 +498,7 @@ func (vm *VersionManager) Close() error {
 // LiveState is what the cluster ran for a version and that its paas.yaml does not tell. A rollback
 // restores it. It has no credentials.
 type LiveState struct {
-	Domains     []string // with those of "shipyard domain add"
+	Domains     []string // with those of "shipyard domain add". nil: not known
 	PullSecrets map[string]k8s.RegistryAccount
 }
 

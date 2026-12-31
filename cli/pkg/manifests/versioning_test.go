@@ -85,7 +85,8 @@ func TestRestoreDomains(t *testing.T) {
 		want []string
 	}{
 		"known":     {&LiveState{Domains: []string{"old.test"}}, []string{"old.test"}},
-		"none":      {&LiveState{}, nil},
+		"none":      {&LiveState{Domains: []string{}}, nil},
+		"shared":    {&LiveState{}, []string{"now.test", "old.test"}},
 		"not known": {nil, []string{"now.test", "old.test"}},
 		"taken":     {&LiveState{Domains: []string{"old.test", "shop.test"}}, []string{"old.test"}},
 	} {
@@ -147,6 +148,27 @@ func TestRestoreDomains(t *testing.T) {
 				t.Errorf("got %v, want %v", got, want)
 			}
 		})
+	}
+}
+
+// The domains of now can come from another machine: this one would not see that they go.
+func TestDeployAfterAnInterruptedRollback(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	config := &Config{App: AppConfig{Name: "blog", Image: "app:1", Port: 80}}
+	rollback := NewGenerator(config)
+	rollback.Restore(&LiveState{Domains: []string{}})
+	if err := rollback.UpdateIngress(); err != nil {
+		t.Fatal(err)
+	}
+	removed := filepath.Join(rollback.outputDir, "apps", "blog", k8s.RemovedIngressFile)
+	if _, err := os.Stat(removed); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewGenerator(config).UpdateIngress(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(removed); !os.IsNotExist(err) {
+		t.Errorf("the deploy removes the ingress: %v", err)
 	}
 }
 

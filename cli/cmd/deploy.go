@@ -74,7 +74,7 @@ func saveLive(client *k8s.Client, versions *manifests.VersionManager, config *ma
 			return err
 		}
 		// Not those of this machine: someone can have added one from another
-		if live.Domains, err = client.PublishedDomains(name, namespace); err != nil {
+		if live.Domains, err = client.PublishedDomains(config.App.Name, name, namespace); err != nil {
 			return err
 		}
 		return versions.SaveLive(version, digest, live)

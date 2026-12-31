@@ -4,12 +4,14 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/kubernetes/fake"
 )
@@ -130,5 +132,28 @@ func TestCleanRoutesOfAnAppThatMoved(t *testing.T) {
 	_, err := c.clientset.NetworkingV1().Ingresses("default").Get(context.TODO(), "a.test", metav1.GetOptions{})
 	if !k8serrors.IsNotFound(err) {
 		t.Errorf("two ingresses lead %s to different places: %v", "blog.a.test", err)
+	}
+}
+
+func TestPublishedDomains(t *testing.T) {
+	shared := appIngress("default", "a.test", "blog.a.test")
+	shared.Labels = map[string]string{"managed-by": "shipyard", "base-domain": "a.test"}
+	shared.Spec.Rules[0].HTTP.Paths[0].Backend.Service.Name = "blog-proxy"
+	own := appIngress("blog", "blog", "blog.b.test")
+	for name, tc := range map[string]struct {
+		app     string
+		objects []runtime.Object
+		want    []string
+	}{
+		"own ingress":                {"blog", []runtime.Object{own, shared}, []string{"blog.b.test"}},
+		"none":                       {"blog", nil, []string{}},
+		"shared by older versions":   {"blog", []runtime.Object{shared}, nil},
+		"another app has the shared": {"shop", []runtime.Object{shared}, []string{}},
+	} {
+		c := &Client{clientset: fake.NewSimpleClientset(tc.objects...)}
+		got, err := c.PublishedDomains(tc.app, tc.app, tc.app)
+		if err != nil || !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: got %#v, %v, want %#v", name, got, err, tc.want)
+		}
 	}
 }

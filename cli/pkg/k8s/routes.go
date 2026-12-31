@@ -329,3 +329,43 @@ func removeRoutes(ingress *networkingv1.Ingress, match func(host, service string
 	ingress.Spec.TLS = tls
 	return true
 }
+
+// PublishedDomains returns the domains that the cluster serves for an app. It is nil when they are
+// not known: the app still has routes in an ingress that older versions shared, or may have some.
+func (c *Client) PublishedDomains(appName, name, namespace string) ([]string, error) {
+	hosts := []string{}
+	ingress, err := c.clientset.NetworkingV1().Ingresses(namespace).Get(context.TODO(), name, metav1.GetOptions{})
+	if err == nil {
+		for _, rule := range ingress.Spec.Rules {
+			if rule.Host != "" {
+				hosts = append(hosts, rule.Host)
+			}
+		}
+		return hosts, nil
+	}
+	if !k8serrors.IsNotFound(err) {
+		return nil, fmt.Errorf("failed to get ingress %s: %w", name, err)
+	}
+	for _, shared := range []string{metav1.NamespaceDefault, namespace} {
+		ingresses, err := c.clientset.NetworkingV1().Ingresses(shared).List(context.TODO(), metav1.ListOptions{LabelSelector: managedBySelector})
+		if k8serrors.IsForbidden(err) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("failed to list ingresses: %w", err)
+		}
+		for _, ingress := range ingresses.Items {
+			for _, rule := range ingress.Spec.Rules {
+				if ingress.Labels["base-domain"] == "" || rule.HTTP == nil {
+					continue
+				}
+				for _, path := range rule.HTTP.Paths {
+					if service := path.Backend.Service; service != nil && (service.Name == appName+"-proxy" || service.Name == name) {
+						return nil, nil
+					}
+				}
+			}
+		}
+	}
+	return hosts, nil
+}
