@@ -226,4 +226,4 @@ NEXT_PUBLIC_API_URL=https://api.shipyard.example.com
 
 ## License
 
-Part of the Shipyard project.
+Part of the Shipyard project, released under the MIT License with the Commons Clause. See [LICENSE](../LICENSE).

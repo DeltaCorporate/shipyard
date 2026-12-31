@@ -3,7 +3,7 @@ layout: home
 
 hero:
   name: "Shipyard"
-  text: "Open Source PaaS Platform"
+  text: "Free, Source-Available PaaS Platform"
   tagline: Deploy applications to Kubernetes with ease - The simplicity of Heroku, the power of Kubernetes
   image:
     src: /logo.png
@@ -39,7 +39,7 @@ Shipyard bridges the gap between the simplicity of traditional PaaS platforms an
 
 - **Developer Experience First** - Intuitive CLI with sensible defaults
 - **Production Ready** - Built on Kubernetes with enterprise-grade features
-- **Open Source** - MIT licensed, extensible, and community-driven
+- **Free & Source Available** - Free to use, modify and share, but not to sell ([MIT + Commons Clause](https://github.com/DeltaCorporate/shipyard/blob/main/LICENSE))
 - **Kubernetes Native** - Leverages K8s best practices and ecosystem
 
 ### Quick Start
