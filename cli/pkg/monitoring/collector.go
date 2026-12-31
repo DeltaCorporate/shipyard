@@ -8,6 +8,7 @@ import (
 
 	"github.com/shipyard/cli/pkg/database"
 	"github.com/shipyard/cli/pkg/k8s"
+	"github.com/shipyard/cli/pkg/manifests"
 	corev1 "k8s.io/api/core/v1"
 )
 
@@ -92,13 +93,17 @@ func (c *Collector) collectAppMetrics(app App) error {
 // collectPodMetrics collects CPU and memory metrics from pods
 func (c *Collector) collectPodMetrics(app App) error {
 	// Get pods for the application
-	pods, err := c.k8s.GetPods(app.Name)
+	client, name, err := c.LocateApp(app.Name)
+	if err != nil {
+		return err
+	}
+	pods, err := client.GetPods(name)
 	if err != nil {
 		return fmt.Errorf("failed to get pods: %w", err)
 	}
 
 	// Get pod metrics from metrics-server
-	podMetrics, err := c.k8s.GetPodMetrics(app.Name)
+	podMetrics, err := client.GetPodMetrics(name)
 	if err != nil {
 		return fmt.Errorf("failed to get pod metrics: %w", err)
 	}
@@ -160,7 +165,11 @@ func (c *Collector) collectPodMetrics(app App) error {
 
 // collectDeploymentMetrics collects deployment-level metrics
 func (c *Collector) collectDeploymentMetrics(app App) error {
-	deployment, err := c.k8s.GetDeployment(app.Name)
+	client, name, err := c.LocateApp(app.Name)
+	if err != nil {
+		return err
+	}
+	deployment, err := client.GetDeployment(name)
 	if err != nil {
 		return fmt.Errorf("failed to get deployment: %w", err)
 	}
@@ -203,7 +212,11 @@ func (c *Collector) performHealthCheck(app App) error {
 	}
 
 	// Get service endpoint
-	service, err := c.k8s.GetService(app.Name)
+	client, name, err := c.LocateApp(app.Name)
+	if err != nil {
+		return err
+	}
+	service, err := client.GetService(name)
 	if err != nil {
 		return fmt.Errorf("failed to get service: %w", err)
 	}
@@ -538,6 +551,11 @@ func (c *Collector) GetAppsToMonitor(appName string) ([]App, error) {
 // GetK8sClient returns the Kubernetes client (exported method)
 func (c *Collector) GetK8sClient() *k8s.Client {
 	return c.k8s
+}
+
+// LocateApp returns a client working in the namespace of an app, and the name of its resources
+func (c *Collector) LocateApp(appName string) (*k8s.Client, string, error) {
+	return manifests.LocateApp(c.k8s, c.db, appName)
 }
 
 // GetDB returns the database instance (exported method)

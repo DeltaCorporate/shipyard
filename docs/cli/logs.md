@@ -14,13 +14,14 @@ shipyard logs [app-name] [flags]
 
 ## Arguments
 
-- `app-name` - Name of the application to view logs for
+- `app-name` (optional) - Name of the application. Without it, the app of the `paas.yaml` in the current directory is used
 
 ## Flags
 
 ```
   -f, --follow     Follow log output (stream logs)
-  -t, --tail int   Number of lines to show from the end (default 100)
+  -t, --tail int   Number of lines to show per pod, 0 for all (default 100)
+      --since      Show logs since a duration (e.g., 1h, 30m)
   -h, --help       help for logs
 ```
 
@@ -46,21 +47,21 @@ shipyard logs web-app --follow
 shipyard logs api-service -f --tail 20
 ```
 
-### View All Application Logs
+### View the Current Application
 
 ```bash
-# If no app name provided, shows all Shipyard apps
+# Uses the paas.yaml in the current directory
 shipyard logs
 ```
 
 ## Log Output Format
 
-Logs include timestamps and pod information:
+Lines are shown as the application wrote them. With several pods, each line starts with the name of its pod:
 
 ```
-2024-01-15T10:30:45.123Z [web-app-7d4b8c9f-xyz] INFO  Server listening on port 3000
-2024-01-15T10:30:46.456Z [web-app-7d4b8c9f-xyz] INFO  Database connected successfully
-2024-01-15T10:30:47.789Z [web-app-7d4b8c9f-abc] INFO  Health check endpoint ready
+web-app-7d4b8c9f-xyz | Server listening on port 3000
+web-app-7d4b8c9f-xyz | Database connected successfully
+web-app-7d4b8c9f-abc | Server listening on port 3000
 ```
 
 ## Multiple Pods
@@ -94,7 +95,7 @@ shipyard logs web-app --tail 200 | grep -i error
 ### Application Not Found
 
 ```
-Error: application "web-app" not found
+Failed to show logs: app not found in the cluster: web-app
 ```
 
 Check deployed applications:
