@@ -31,8 +31,8 @@ Deploy your apps once to get the redirect to HTTPS. From v0.1.0, their pods do n
 
 - The namespace of an app only gets the registry secrets that the app uses. It got a copy of every registry secret of the `default` namespace. The next deploy of an app removes the old copies from its namespace, unless the namespace has anything else, or something there uses them. A copy made by v0.0.57 whose original changed since then stays: Shipyard cannot tell it from a secret of yours
 - The installers check the CLI against the checksums of the release. A damaged download, or an error page, no longer replaces the version that you have
-- The installer no longer lets every account of the server read `/etc/rancher/k3s/k3s.yaml`, which gives every right on the cluster. **If you installed k3s with an older installer, run `sudo chmod 600 /etc/rancher/k3s/k3s.yaml`.** If someone may have copied the file, only [replacing the certificate authority of k3s](https://docs.k3s.io/cli/certificate) makes their copy useless
-- The CLI and the API are built with Go 1.27 and current versions of their dependencies: the scanner of the Go project finds no known vulnerability in them any more, against 42 in the CLI before. On a Mac, they need macOS 13 or later
+- The installer no longer lets every account of the server read `/etc/rancher/k3s/k3s.yaml`, which gives every right on the cluster. **If you installed k3s with an older installer, run `sudo chmod 600 /etc/rancher/k3s/k3s.yaml`.** If someone may have copied the file, their copy keeps working: `k3s certificate rotate` does not stop it, and neither does the default procedure of `rotate-ca`, which keeps trusting the old authority. Install k3s again on a clean server, or replace the authority with a new one that the old one did not sign
+- The CLI and the API are built with Go 1.27 and current versions of their dependencies: the scanner of the Go project finds no known vulnerability in them any more. On a Mac, they need macOS 13 or later
 
 ## v0.1.0
 

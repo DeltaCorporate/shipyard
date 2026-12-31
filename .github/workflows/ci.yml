@@ -303,7 +303,7 @@ jobs:
           echo "Installer: ${{ needs.installer.result }}"
           echo "Webapp: ${{ needs.webapp.result }}"
 
-          if [ "${{ needs.test-cli.result }}" != "success" ] || [ "${{ needs.test-database.result }}" != "success" ] || [ "${{ needs.e2e.result }}" != "success" ] || [ "${{ needs.upgrade.result }}" != "success" ] || [ "${{ needs.webapp.result }}" != "success" ]; then
+          if [ "${{ needs.test-cli.result }}" != "success" ] || [ "${{ needs.test-database.result }}" != "success" ] || [ "${{ needs.e2e.result }}" != "success" ] || [ "${{ needs.upgrade.result }}" != "success" ] || [ "${{ needs.installer.result }}" != "success" ] || [ "${{ needs.webapp.result }}" != "success" ]; then
             echo "❌ Some tests failed"
             exit 1
           fi
