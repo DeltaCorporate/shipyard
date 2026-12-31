@@ -123,13 +123,13 @@ shipyard metrics --period 1h
 shipyard metrics my-app --period 6h
 
 # Export pour analyse externe
-shipyard metrics --format json --period 1d > metrics.json
+shipyard metrics --format json --period 24h > metrics.json
 ```
 
 ### Types de métriques collectées
 
 #### Ressources système
-- **CPU** : Utilisation en pourcentage
+- **CPU** : Pourcentage d'un cœur, tous les pods ensemble
 - **Mémoire** : Consommation en MB
 - **Réseau** : Trafic entrant/sortant (à venir)
 - **Stockage** : Utilisation disque (à venir)
@@ -150,7 +150,7 @@ shipyard metrics --format json --period 1d > metrics.json
 # Comparer différentes périodes
 shipyard metrics --period 1h  # Court terme
 shipyard metrics --period 24h # Tendance quotidienne
-shipyard metrics --period 7d  # Tendance hebdomadaire
+shipyard metrics --period 168h  # Tendance hebdomadaire
 ```
 
 ## Health Checks
@@ -172,7 +172,7 @@ shipyard health --history 2h
 
 ### Endpoints par défaut
 
-- **URL** : `http://service:port/health`
+- **URL** : le `path` de `health.readiness` dans `paas.yaml`, sinon celui de `health.liveness`, sinon `/`
 - **Méthode** : GET
 - **Timeout** : 5 secondes
 - **Intervalle** : 30 secondes

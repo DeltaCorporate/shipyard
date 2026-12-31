@@ -120,7 +120,7 @@ func (db *DB) GetHealthSummary(appName string, since time.Duration) (*HealthSumm
 	query := `
 		SELECT
 			a.name,
-			COUNT(*) as total_checks,
+			COUNT(hc.id) as total_checks,
 			COUNT(CASE WHEN hc.status = 'healthy' THEN 1 END) as healthy_checks,
 			COUNT(CASE WHEN hc.status != 'healthy' THEN 1 END) as unhealthy_checks,
 			COALESCE(AVG(hc.response_time), 0) as avg_response_time
@@ -167,7 +167,7 @@ func (db *DB) GetHealthSummaryForAllApps(since time.Duration) ([]HealthSummary, 
 	query := `
 		SELECT
 			a.name,
-			COUNT(*) as total_checks,
+			COUNT(hc.id) as total_checks,
 			COUNT(CASE WHEN hc.status = 'healthy' THEN 1 END) as healthy_checks,
 			COUNT(CASE WHEN hc.status != 'healthy' THEN 1 END) as unhealthy_checks,
 			COALESCE(AVG(hc.response_time), 0) as avg_response_time

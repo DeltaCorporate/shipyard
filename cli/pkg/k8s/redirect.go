@@ -3,6 +3,7 @@ package k8s
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	networkingv1 "k8s.io/api/networking/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
@@ -44,10 +45,15 @@ func (c *Client) applyRedirect(name string, manifest []byte) error {
 		return c.deleteResource(ingressResource, c.namespace, redirectName)
 	}
 
-	owner, err := c.dynamicClient.Resource(ingressResource).Namespace(c.namespace).Get(
-		context.TODO(), ingress.Name, metav1.GetOptions{})
+	ingresses := c.dynamicClient.Resource(ingressResource).Namespace(c.namespace)
+	owner, err := ingresses.Get(context.TODO(), ingress.Name, metav1.GetOptions{})
 	if err != nil {
 		return err
+	}
+	// Kubernetes writes the default class in new ingresses
+	class, _, _ := unstructured.NestedString(owner.Object, "spec", "ingressClassName")
+	if class != "" && !c.isTraefik(class) {
+		return nil
 	}
 	metadata := metav1.ObjectMeta{
 		Name: redirectName, Namespace: c.namespace,
@@ -71,6 +77,12 @@ func (c *Client) applyRedirect(name string, manifest []byte) error {
 	if k8serrors.IsNotFound(err) {
 		return nil // no Traefik here
 	}
+	if k8serrors.IsForbidden(err) {
+		// Someone with more rights may have created it, always before its ingress
+		if _, missing := ingresses.Get(context.TODO(), redirectName, metav1.GetOptions{}); missing == nil {
+			err = nil
+		}
+	}
 	if err != nil {
 		return fmt.Errorf("failed to apply middleware %s: %w", redirectName, err)
 	}
@@ -79,13 +91,16 @@ func (c *Client) applyRedirect(name string, manifest []byte) error {
 		"traefik.ingress.kubernetes.io/router.entrypoints": "web",
 		// Traefik replaces the dot of the name
 		"traefik.ingress.kubernetes.io/router.middlewares": c.namespace + "-" + name + "-https-redirect@kubernetescrd",
-		// Last: the challenges of Let's Encrypt must get their answer over HTTP
-		"traefik.ingress.kubernetes.io/router.priority": "1",
+	}
+	// Traefik prefers the longest rule: the challenges of Let's Encrypt still get their answer
+	spec := networkingv1.IngressSpec{Rules: rules}
+	if class != "" {
+		spec.IngressClassName = &class
 	}
 	redirect, err := toUnstructured(&networkingv1.Ingress{
 		TypeMeta:   metav1.TypeMeta{APIVersion: "networking.k8s.io/v1", Kind: "Ingress"},
 		ObjectMeta: metadata,
-		Spec:       networkingv1.IngressSpec{IngressClassName: ingress.Spec.IngressClassName, Rules: rules},
+		Spec:       spec,
 	})
 	if err != nil {
 		return err
@@ -94,6 +109,16 @@ func (c *Client) applyRedirect(name string, manifest []byte) error {
 		return fmt.Errorf("failed to apply ingress %s: %w", redirectName, err)
 	}
 	return nil
+}
+
+// isTraefik tells whether an ingress class belongs to Traefik. Without the right to read the
+// classes, which are not in a namespace, its name decides.
+func (c *Client) isTraefik(class string) bool {
+	controller := class
+	if found, err := c.clientset.NetworkingV1().IngressClasses().Get(context.TODO(), class, metav1.GetOptions{}); err == nil {
+		controller = found.Spec.Controller
+	}
+	return strings.Contains(controller, "traefik")
 }
 
 func toUnstructured(object interface{}) (*unstructured.Unstructured, error) {

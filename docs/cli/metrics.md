@@ -123,8 +123,7 @@ api-service,65.1,89.7,512.0,724.1,2,156.8,118,3600
 |--------|-------------|---------|
 | `s` | Secondes | `30s`, `300s` |
 | `m` | Minutes | `5m`, `30m` |
-| `h` | Heures | `1h`, `6h`, `24h` |
-| `d` | Jours | `1d`, `7d` |
+| `h` | Heures | `1h`, `24h`, `168h` (7 jours) |
 
 ## Analyse des données
 
@@ -142,10 +141,10 @@ shipyard metrics api-service --period 6h
 
 ```bash
 # Export JSON pour outils de visualisation
-shipyard metrics --format json --period 1d > daily-metrics.json
+shipyard metrics --format json --period 24h > daily-metrics.json
 
 # Export CSV pour tableurs
-shipyard metrics --format csv --period 1w > weekly-metrics.csv
+shipyard metrics --format csv --period 168h > weekly-metrics.csv
 ```
 
 ## Automatisation et intégration

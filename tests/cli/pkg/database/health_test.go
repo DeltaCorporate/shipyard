@@ -515,9 +515,7 @@ func TestHealthSummary_EmptyData(t *testing.T) {
 	require.NotNil(t, summary)
 
 	assert.Equal(t, "empty-app", summary.AppName)
-	// Note: TotalChecks will be 1 if the query counts the app row, or 0 if no health_checks
-	// This depends on the LEFT JOIN behavior with COUNT(*)
-	assert.GreaterOrEqual(t, summary.TotalChecks, int64(0))
+	assert.Equal(t, int64(0), summary.TotalChecks)
 	assert.Equal(t, 0.0, summary.HealthPercentage)
 }
 

@@ -118,6 +118,7 @@ type HealthCheckResult struct {
 	ErrorMessage string
 	LastCheck    time.Time
 	Uptime       float64
+	Checks       int64 // that the uptime counts
 }
 
 // HealthHistoryItem represents a historical health check
@@ -150,6 +151,7 @@ func getCurrentHealthChecks(collector *monitoring.Collector, appName string) ([]
 			ResponseTime: int(summary.AvgResponseTime),
 			LastCheck:    summary.LastCheckTime,
 			Uptime:       summary.HealthPercentage,
+			Checks:       summary.TotalChecks,
 		}
 
 		if err == nil {
@@ -183,6 +185,7 @@ func getCurrentHealthChecks(collector *monitoring.Collector, appName string) ([]
 				ResponseTime: int(summary.AvgResponseTime),
 				LastCheck:    summary.LastCheckTime,
 				Uptime:       summary.HealthPercentage,
+				Checks:       summary.TotalChecks,
 			}
 
 			if err == nil {
@@ -263,6 +266,11 @@ func displayHealthTable(results []HealthCheckResult, appName string) {
 
 	// Data rows
 	for _, result := range results {
+		if result.LastCheck.IsZero() {
+			fmt.Printf("│%-15s│%-12s│%s %-8s│%-6s│%-12s│%-8s│%-12s│\n",
+				truncateString(result.AppName, 15), "-", "⚪", "unknown", "-", "-", "-", "never")
+			continue
+		}
 		statusIcon := "🟢"
 		statusText := result.Status
 		if result.Status != "healthy" {
@@ -270,7 +278,10 @@ func displayHealthTable(results []HealthCheckResult, appName string) {
 		}
 
 		responseTimeStr := fmt.Sprintf("%dms", result.ResponseTime)
-		uptimeStr := fmt.Sprintf("%.1f%%", result.Uptime)
+		uptimeStr := "N/A" // the last check is older than a day
+		if result.Checks > 0 {
+			uptimeStr = fmt.Sprintf("%.1f%%", result.Uptime)
+		}
 		lastCheckStr := formatTimeAgo(result.LastCheck)
 
 		fmt.Printf("│%-15s│%-12s│%s %-8s│%-6d│%-12s│%-8s│%-12s│\n",

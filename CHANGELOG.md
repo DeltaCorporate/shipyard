@@ -8,11 +8,13 @@ Deploy your apps once to get the redirect to HTTPS. From v0.1.0, their pods do n
 
 ### Fixed
 
-- `http://` addresses redirect to `https://` on k3s. They answered "404 page not found"
+- `http://` addresses redirect to `https://` on k3s. They answered "404 page not found". The deploy needs the right to manage `middlewares` of `traefik.io`: without it, it shows a warning and HTTP stays as it was
+- Deploying again no longer removes the class of the ingress, which could make controllers such as nginx stop serving the domains
 - `metrics` and `collect` show the memory in MB, and the CPU in percent of one core. They showed bytes and millicores under these names, in the JSON and CSV formats too
 - `metrics`, `collect` and `monitor` add up all the pods of an app, and all their containers, as the dashboard does. `monitor` no longer stops at 100%
 - Health checks request the `path` of `paas.yaml`. They always requested `/health`. Without a `path`, the app only has to answer without a server error
 - Health checks work from any machine, and an app that does not answer no longer blocks the collection. They go through the Kubernetes API: a collector with limited rights needs `get` on `services/proxy`
+- `collect` and `health` say that the health is unknown when no check could run
 - The installer no longer says that it changed your shell config when it did not
 
 ## v0.1.0

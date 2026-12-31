@@ -288,6 +288,16 @@ func (c *Client) applyObject(obj, autoscaler *unstructured.Unstructured) error {
 				return err
 			}
 		}
+		if obj.GetKind() == "Ingress" {
+			// Kubernetes only writes the default class when it creates the ingress. Without it,
+			// controllers such as nginx stop serving the domains.
+			class, found, _ := unstructured.NestedString(existing.Object, "spec", "ingressClassName")
+			if _, chosen, _ := unstructured.NestedString(obj.Object, "spec", "ingressClassName"); found && !chosen {
+				if err := unstructured.SetNestedField(obj.Object, class, "spec", "ingressClassName"); err != nil {
+					return err
+				}
+			}
+		}
 		obj.SetResourceVersion(existing.GetResourceVersion())
 		_, err = resourceClient.Update(context.TODO(), obj, metav1.UpdateOptions{})
 		return err
