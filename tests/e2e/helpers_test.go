@@ -113,10 +113,15 @@ func (u *user) app(name, config string) string {
 // shipyard runs the CLI in dir. A command that outlives the timeout is an error.
 func (u *user) shipyard(dir string, timeout time.Duration, args ...string) (string, error) {
 	u.t.Helper()
+	return u.run(shipyardBin, dir, timeout, args...)
+}
+
+func (u *user) run(bin, dir string, timeout time.Duration, args ...string) (string, error) {
+	u.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, shipyardBin, args...)
+	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
 	cmd.Env = u.env()
 	var out bytes.Buffer
@@ -195,6 +200,10 @@ func expectRolledOut(namespace, name string) error {
 
 // expectServedBy checks that https://host answers from the given app, through the cluster's ingress.
 func expectServedBy(host, app string) error {
+	return eventually(15*time.Second, func() error { return getFrom(host, app) })
+}
+
+func getFrom(host, app string) error {
 	client := &http.Client{
 		Timeout: 5 * time.Second,
 		Transport: &http.Transport{
@@ -205,21 +214,20 @@ func expectServedBy(host, app string) error {
 			},
 		},
 	}
-	return eventually(15*time.Second, func() error {
-		resp, err := client.Get("https://" + host + "/")
-		if err != nil {
-			return err
-		}
-		defer resp.Body.Close()
-		body, err := io.ReadAll(resp.Body)
-		if err != nil {
-			return err
-		}
-		if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "Name: "+app+"\n") {
-			return fmt.Errorf("https://%s answered %d instead of app %q: %.200s", host, resp.StatusCode, app, body)
-		}
-		return nil
-	})
+	defer client.CloseIdleConnections()
+	resp, err := client.Get("https://" + host + "/")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "Name: "+app+"\n") {
+		return fmt.Errorf("https://%s answered %d instead of app %q: %.200s", host, resp.StatusCode, app, body)
+	}
+	return nil
 }
 
 // eventually retries f until it returns nil, and returns its last error after the timeout.

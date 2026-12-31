@@ -1,0 +1,65 @@
+# Changelog
+
+The release workflow publishes the section of the version as its release notes.
+
+## v0.1.0
+
+This version fixes deploys that broke other apps, commands that claimed a success that did not happen, and secrets stored in plain text.
+
+### Upgrade from v0.0.57
+
+**Do not use `shipyard upgrade` this time:** in v0.0.57 it fails on Linux with "Text file busy". Run the installer instead. It does not touch your cluster:
+
+```bash
+curl -sSL https://github.com/DeltaCorporate/shipyard/releases/latest/download/install.sh | INSTALL_K3S=false bash
+```
+
+On Windows:
+
+```powershell
+$env:INSTALL_K3S="false"; Invoke-WebRequest -Uri "https://github.com/DeltaCorporate/shipyard/releases/latest/download/install.ps1" -OutFile "install.ps1"; .\install.ps1
+```
+
+Then:
+
+1. **Renew your registry tokens and app secrets**, and save them again. v0.0.57 stored them on your disk in plain text, or encrypted with a key that is public. The first command that you run with this version cleans `~/.shipyard`: it removes the app secrets, and encrypts the registry tokens again with a key of your own. Your backups keep the old copies.
+2. **Run `shipyard validate`** in the folder of each `paas.yaml`. An unknown key is now an error that names it, where it was silently ignored.
+3. **Deploy each app once.** It moves its domains from the ingress shared between apps to its own ingress, and keeps its HTTPS certificate. Most apps restart once, one pod after the other: those with secrets, and those without both a liveness and a readiness `path`.
+
+Upgrading from v0.0.57 is tested on a real k3s, with apps that stay online during the deploys.
+
+### Breaking changes
+
+- **License:** Shipyard is now under the MIT License with the Commons Clause. It stays free to use, modify and share, including inside a company, but nobody may sell it. See [LICENSE](https://github.com/DeltaCorporate/shipyard/blob/main/LICENSE). Earlier versions announced the MIT License.
+- **`paas.yaml`:** unknown keys and invalid values stop the deploy before anything changes. Values of `env` are used exactly as written: remove any extra escaping. The `port` and delays of a health check count even without a `path`.
+- **Health checks:** without a `path`, Kubernetes only checks that the port of the app opens. It used to request `/`, and stopped apps that answer with an error there.
+- **CI/CD mode:** `deploy` keeps the image that your pipeline put online. Use `--image` to choose one.
+- **`logs`:** `--tail` no longer follows the app, and needs a number of lines. Use `-f` to follow.
+- **`events`:** `--type error` is now `--type warning`, the name that Kubernetes uses.
+- **`alerts list`:** only shows active alerts. `alerts history` shows the others.
+- **`metrics`:** no longer shows a request rate, which was always 0. The CSV and JSON formats lose that field, so the next CSV columns move.
+
+### Fixed
+
+- Deploying an app no longer changes the port of the other apps on the same domain
+- Domains work on a standard k3s, without any option to add to Traefik
+- `deploy` works from time zones east of UTC, such as Paris
+- `deploy` waits for the new version to answer. When it fails, it shows why, and the previous version and its domains stay online
+- `delete` really removes the app, whatever its namespace, and never the resources of another app
+- `status`, `logs` and the monitoring find the apps in their own namespaces
+- `alerts`, `events` and the dashboard show real data. They showed made-up apps
+- `shipyard upgrade` works on Linux, and checks what it downloads
+- The Next.js of the dashboard no longer lets anyone run code on the server, and its Docker image builds
+
+### New
+
+- `delete --forget` forgets an app on this machine, without touching the cluster
+- `shipyard validate` checks a `paas.yaml` without deploying
+- `--format json` for `alerts` and `events`
+- The dashboard shows your apps, their metrics and alerts, through a new API. It only listens on your machine. To open it to the network, set `SHIPYARD_API_TOKEN` and use `-host`
+- The installer no longer installs k3s over a cluster that `~/.kube/config` already knows, unless you set `INSTALL_K3S=true`
+
+### Known limits
+
+- The history of deploys and the domains stay on the machine that deploys
+- The memory shown by `metrics` and the dashboard has the wrong unit

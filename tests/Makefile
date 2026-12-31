@@ -1,4 +1,4 @@
-.PHONY: e2e-up e2e test test-verbose test-coverage test-database test-manifests test-monitoring test-k8s bench clean help
+.PHONY: e2e-up e2e e2e-upgrade test test-verbose test-coverage test-database test-manifests test-monitoring test-k8s bench clean help
 
 # Default target
 help:
@@ -13,6 +13,7 @@ help:
 	@echo "  make test-k8s         Run k8s tests only"
 	@echo "  make e2e-up           Start a throwaway k3s in Docker"
 	@echo "  make e2e              Run end-to-end tests on it (needs kubectl)"
+	@echo "  make e2e-upgrade      Upgrade apps of v0.0.57, on another k3s (needs kubectl)"
 	@echo "  make bench            Run benchmarks"
 	@echo "  make clean            Clean test artifacts"
 	@echo ""
@@ -62,6 +63,18 @@ e2e-up:
 
 e2e:
 	@vars="$$(./e2e/k3s.sh env)" && eval "$$vars" && go test -tags e2e -count=1 -v -timeout 15m ./e2e
+
+# Deploy apps with the published v0.0.57, then with this version. It has its own cluster, the
+# container "shipyard-upgrade", because the old version needs an option of Traefik.
+OLD_SHIPYARD = $${TMPDIR:-/tmp}/shipyard-v0.0.57
+e2e-upgrade:
+	@[ -x "$(OLD_SHIPYARD)" ] || { curl -fsSL -o "$(OLD_SHIPYARD).part" \
+		"https://github.com/DeltaCorporate/shipyard/releases/download/v0.0.57/shipyard-$$(go env GOOS)-$$(go env GOARCH)" && \
+		chmod +x "$(OLD_SHIPYARD).part" && mv "$(OLD_SHIPYARD).part" "$(OLD_SHIPYARD)"; }
+	@export E2E_CLUSTER_NAME=shipyard-upgrade; \
+		docker inspect shipyard-upgrade >/dev/null 2>&1 && cmd=env || cmd=up; \
+		vars="$$(./e2e/k3s.sh $$cmd)" && eval "$$vars" && \
+		E2E_OLD_SHIPYARD="$(OLD_SHIPYARD)" go test -tags e2e -count=1 -v -timeout 10m -run TestUpgradeFromOldVersion ./e2e
 
 # Run benchmarks
 bench:

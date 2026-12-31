@@ -396,7 +396,7 @@ jobs:
     
     - name: Install Shipyard
       run: |
-        curl -L https://github.com/CodeAlchemyFr/shipyard/releases/latest/download/shipyard-linux-amd64 -o shipyard
+        curl -L https://github.com/DeltaCorporate/shipyard/releases/latest/download/shipyard-linux-amd64 -o shipyard
         chmod +x shipyard
         sudo mv shipyard /usr/local/bin/
     
@@ -419,7 +419,7 @@ deploy:production:
   stage: deploy
   image: alpine/kubectl:latest
   before_script:
-    - curl -L https://github.com/CodeAlchemyFr/shipyard/releases/latest/download/shipyard-linux-amd64 -o shipyard
+    - curl -L https://github.com/DeltaCorporate/shipyard/releases/latest/download/shipyard-linux-amd64 -o shipyard
     - chmod +x shipyard
     - ./shipyard registry add $CI_REGISTRY $CI_REGISTRY_USER $CI_REGISTRY_PASSWORD
   script:
@@ -439,7 +439,7 @@ pipeline {
             steps {
                 script {
                     sh '''
-                        curl -L https://github.com/CodeAlchemyFr/shipyard/releases/latest/download/shipyard-linux-amd64 -o shipyard
+                        curl -L https://github.com/DeltaCorporate/shipyard/releases/latest/download/shipyard-linux-amd64 -o shipyard
                         chmod +x shipyard
                         ./shipyard registry add registry.company.com $REGISTRY_USER $REGISTRY_TOKEN
                         ./shipyard deploy
