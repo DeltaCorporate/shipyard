@@ -13,6 +13,19 @@ import type {
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080';
 
+const TOKEN_KEY = 'shipyard-api-token';
+export const UNAUTHORIZED_EVENT = 'shipyard:unauthorized';
+
+// The token is typed by the user: a NEXT_PUBLIC_ variable would give it to every visitor.
+export function saveToken(token: string) {
+  sessionStorage.setItem(TOKEN_KEY, token);
+}
+
+function authorization(): Record<string, string> {
+  const token = typeof window === 'undefined' ? null : sessionStorage.getItem(TOKEN_KEY);
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 class ApiClient {
   private baseUrl: string;
 
@@ -31,10 +44,14 @@ class ApiClient {
         ...options,
         headers: {
           'Content-Type': 'application/json',
+          ...authorization(),
           ...options.headers,
         },
       });
 
+      if (response.status === 401) {
+        window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+      }
       if (!response.ok) {
         const error: ApiError = await response.json();
         throw new Error(error.message || 'API request failed');
@@ -75,11 +92,6 @@ class ApiClient {
   // Monitoring
   async getMonitoringSummary(): Promise<MonitoringSummary> {
     return this.request('/api/monitoring/summary');
-  }
-
-  // Server-Sent Events for real-time updates
-  createMonitoringStream(): EventSource {
-    return new EventSource(`${this.baseUrl}/api/monitoring/stream`);
   }
 
   // Alerts

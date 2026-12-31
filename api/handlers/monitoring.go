@@ -175,7 +175,6 @@ func (h *MonitoringHandler) StreamMetrics(w http.ResponseWriter, r *http.Request
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("Access-Control-Allow-Origin", "*")
 
 	// Create a ticker for periodic updates
 	ticker := time.NewTicker(5 * time.Second)

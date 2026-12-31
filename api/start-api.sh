@@ -17,11 +17,9 @@ if lsof -Pi :8080 -sTCP:LISTEN -t >/dev/null 2>&1; then
     exit 1
 fi
 
-# Créer le binaire s'il n'existe pas
-if [ ! -f "./shipyard-api" ]; then
-    echo "🔨 Building API..."
-    go build -o shipyard-api .
-fi
+# Toujours recompiler : un ancien binaire pourrait ne pas protéger l'API
+echo "🔨 Building API..."
+go build -o shipyard-api . || exit 1
 
 echo "🚀 Démarrage de l'API Shipyard..."
 echo "📊 Logs: $API_DIR/api.log"

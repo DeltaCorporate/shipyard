@@ -6,7 +6,7 @@ Modern web interface for managing Kubernetes applications deployed via Shipyard 
 
 - 📊 **Real-time Dashboard** - Live metrics and application status
 - 🚀 **Application Management** - View, deploy, and monitor applications
-- 📈 **Monitoring** - Real-time metrics with Server-Sent Events (SSE)
+- 🔄 **Live Data** - Refreshed every 5 seconds
 - 🔔 **Alerts** - Active alerts management and notifications
 - 📱 **Responsive Design** - Works on desktop and mobile
 - 🎨 **Modern UI** - Built with Next.js, Tailwind CSS, and shadcn/ui
@@ -73,7 +73,7 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ### Monitoring (`/monitoring`)
 - Real-time monitoring dashboard
-- Live updates via SSE
+- New data every 5 seconds
 - Cluster resource usage
 - Active alerts management
 - All applications status
@@ -118,7 +118,6 @@ The dashboard connects to the Shipyard API for:
 - **GET /api/apps/:name/metrics** - Application metrics
 - **GET /api/apps/:name/health** - Health checks
 - **GET /api/monitoring/summary** - Dashboard summary
-- **GET /api/monitoring/stream** - SSE real-time updates
 - **GET /api/alerts** - Active alerts
 - **POST /api/alerts/:id/resolve** - Resolve alert
 - **POST /api/alerts/:id/acknowledge** - Acknowledge alert
@@ -131,7 +130,6 @@ The dashboard connects to the Shipyard API for:
 - **UI Components**: [shadcn/ui](https://ui.shadcn.com/)
 - **Icons**: [Lucide React](https://lucide.dev/)
 - **Charts**: [Recharts](https://recharts.org/)
-- **Real-time**: Server-Sent Events (SSE)
 
 ## Development
 
@@ -163,15 +161,11 @@ npm run start
 
 ### Real-time Updates
 
-The monitoring page uses Server-Sent Events (SSE) to receive live updates from the API:
+The monitoring page asks the API for new data every 5 seconds. The "Live" button stops it.
 
-```typescript
-const eventSource = api.createMonitoringStream()
-eventSource.onmessage = (event) => {
-  const data = JSON.parse(event.data)
-  // Update UI with real-time data
-}
-```
+### API token
+
+When the API requires a token, the dashboard asks for it and keeps it until the tab is closed. Never put it in a `NEXT_PUBLIC_` variable: every visitor could read it.
 
 ### Responsive Design
 
