@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/shipyard/cli/pkg/config"
+	"github.com/shipyard/cli/pkg/database"
 	"github.com/spf13/cobra"
 )
 
@@ -89,7 +90,7 @@ func hasContent(dir string) bool {
 // migrateDirectory moves content from source to destination
 func migrateDirectory(src, dst string) error {
 	// Create destination directory
-	if err := os.MkdirAll(dst, 0755); err != nil {
+	if err := os.MkdirAll(dst, 0700); err != nil {
 		return fmt.Errorf("failed to create destination directory: %w", err)
 	}
 
@@ -104,6 +105,16 @@ func migrateDirectory(src, dst string) error {
 		srcPath := filepath.Join(src, entry.Name())
 		dstPath := filepath.Join(dst, entry.Name())
 
+		if !entry.IsDir() {
+			secret, err := database.IsSecretManifest(srcPath)
+			if err != nil {
+				return err
+			}
+			if secret {
+				fmt.Printf("🔐 Not kept: %s (deploy now sends secrets to the cluster without any file)\n", srcPath)
+				continue
+			}
+		}
 		fmt.Printf("📦 Moving: %s -> %s\n", srcPath, dstPath)
 
 		if entry.IsDir() {
@@ -126,7 +137,7 @@ func migrateDirectory(src, dst string) error {
 func moveFile(src, dst string) error {
 	// Create destination directory if needed
 	dstDir := filepath.Dir(dst)
-	if err := os.MkdirAll(dstDir, 0755); err != nil {
+	if err := os.MkdirAll(dstDir, 0700); err != nil {
 		return err
 	}
 
@@ -155,5 +166,5 @@ func moveFile(src, dst string) error {
 		return err
 	}
 
-	return os.Chmod(dst, srcInfo.Mode())
+	return os.Chmod(dst, srcInfo.Mode()&0700)
 }

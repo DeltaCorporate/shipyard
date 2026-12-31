@@ -113,8 +113,9 @@ func NewClient() (*Client, error) {
 }
 
 // ApplyManifests applies the manifests of an app and waits for its deployment. name is the
-// name of its resources, appName the one in paas.yaml.
-func (c *Client) ApplyManifests(appName, name, namespace string) error {
+// name of its resources, appName the one in paas.yaml. secrets are manifests that must not be
+// saved on this machine.
+func (c *Client) ApplyManifests(appName, name, namespace string, secrets []byte) error {
 	appsDir, err := config.GetAppsDir()
 	if err != nil {
 		return fmt.Errorf("failed to get apps directory: %w", err)
@@ -136,6 +137,9 @@ func (c *Client) ApplyManifests(appName, name, namespace string) error {
 		fmt.Printf("⚠️  Warning: failed to copy registry secrets: %v\n", err)
 	}
 
+	if err := c.applyYAML(secrets); err != nil {
+		return fmt.Errorf("failed to apply secrets: %w", err)
+	}
 	appDir := filepath.Join(appsDir, appName)
 	if err := c.applyManifestsFromDir(appDir); err != nil {
 		return fmt.Errorf("failed to apply app manifests: %w", err)

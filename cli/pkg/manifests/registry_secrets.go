@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/shipyard/cli/pkg/registry"
@@ -13,7 +12,7 @@ import (
 )
 
 // GenerateRegistrySecrets generates Kubernetes secrets for container registries with interactive or auto selection
-func (g *Generator) GenerateRegistrySecrets(appDir string) ([]string, error) {
+func (g *Generator) GenerateRegistrySecrets() ([]string, error) {
 	// Get registry manager
 	manager, err := registry.NewManager()
 	if err != nil {
@@ -46,7 +45,7 @@ func (g *Generator) GenerateRegistrySecrets(appDir string) ([]string, error) {
 
 	// Generate secrets for each selected registry
 	for i, selectedRegistry := range selectedRegistries {
-		secretName, err := g.generateSingleRegistrySecret(appDir, selectedRegistry, i)
+		secretName, err := g.generateSingleRegistrySecret(selectedRegistry, i)
 		if err != nil {
 			return nil, fmt.Errorf("failed to generate secret for registry %s: %w", selectedRegistry.RegistryURL, err)
 		}
@@ -57,7 +56,7 @@ func (g *Generator) GenerateRegistrySecrets(appDir string) ([]string, error) {
 }
 
 // generateSingleRegistrySecret generates a secret for a single registry
-func (g *Generator) generateSingleRegistrySecret(appDir string, selectedRegistry *registry.Registry, index int) (string, error) {
+func (g *Generator) generateSingleRegistrySecret(selectedRegistry *registry.Registry, index int) (string, error) {
 	// Get registry manager
 	manager, err := registry.NewManager()
 	if err != nil {
@@ -85,18 +84,11 @@ func (g *Generator) generateSingleRegistrySecret(appDir string, selectedRegistry
 		secretName = fmt.Sprintf("%s-registry-secret-%d", g.config.App.GetDNSName(), index+1)
 	}
 
-	// Create secret file with unique name
-	var fileName string
-	if index == 0 {
-		fileName = "registry-secret.yaml"
-	} else {
-		fileName = fmt.Sprintf("registry-secret-%d.yaml", index+1)
-	}
-
-	return secretName, writeManifest(filepath.Join(appDir, fileName), &corev1.Secret{
+	g.secrets = append(g.secrets, &corev1.Secret{
 		TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Secret"},
 		ObjectMeta: g.meta(secretName),
 		Type:       corev1.SecretTypeDockerConfigJson,
 		Data:       map[string][]byte{corev1.DockerConfigJsonKey: dockerConfigBytes},
 	})
+	return secretName, nil
 }

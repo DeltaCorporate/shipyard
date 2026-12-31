@@ -209,7 +209,10 @@ shipyard releases > "history-$(date +%Y%m%d).txt"
 
 ```bash
 # Backup deployment database
-cp manifests/shipyard.db backup/shipyard-$(date +%Y%m%d).db
+cp ~/.shipyard/manifests/shipyard.db backup/shipyard-$(date +%Y%m%d).db
+
+# Saved registry passwords cannot be read without this key. Keep it apart from the database.
+cp ~/.shipyard/registry.key /a/safe/place/
 ```
 
 ## Advanced Usage

@@ -228,7 +228,10 @@ find . -name "backup-*.db" -mtime +7 -delete
 ```bash
 # Stop any running operations
 # Copy backup to database location
-cp backup-20240115.db manifests/shipyard.db
+cp backup-20240115.db ~/.shipyard/manifests/shipyard.db
+
+# On another machine, also restore ~/.shipyard/registry.key. Without it, remove your
+# registries and add them again.
 
 # Verify database integrity
 shipyard db status
@@ -296,11 +299,9 @@ Error: permission denied: manifests/shipyard.db
 
 Fix permissions:
 ```bash
-# Make directory writable
-chmod 755 manifests/
-
-# Make database writable (if exists)
-chmod 644 manifests/shipyard.db
+# Only your account needs access
+chmod 700 ~/.shipyard
+chmod 600 ~/.shipyard/manifests/shipyard.db
 ```
 
 ### Migration Failures

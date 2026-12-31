@@ -17,7 +17,7 @@ var deployCmd = &cobra.Command{
 	Long: `Deploy your application by generating Kubernetes manifests and applying them to the cluster.
 This will create:
 - A deployment.yaml for your application
-- A secrets.yaml for environment variables (base64 encoded)  
+- Secrets go to the cluster only, never to a file
 - A service.yaml for internal load balancing
 - Update shared ingress files for domains
 
@@ -133,7 +133,12 @@ func runDeploy() error {
 	// 5. Apply manifests to Kubernetes
 	fmt.Println("☸️  Applying to Kubernetes cluster...")
 	fmt.Printf("🔧 Applying manifests for %s...\n", config.App.Name)
-	if err := client.ApplyManifests(config.App.Name, config.App.GetDNSName(), config.App.GetNamespace()); err != nil {
+	secrets, err := generator.Secrets()
+	if err != nil {
+		versionManager.UpdateVersionStatus(deployVersion.Version, "failed")
+		return err
+	}
+	if err := client.ApplyManifests(config.App.Name, config.App.GetDNSName(), config.App.GetNamespace(), secrets); err != nil {
 		// Mark deployment as failed
 		versionManager.UpdateVersionStatus(deployVersion.Version, "failed")
 

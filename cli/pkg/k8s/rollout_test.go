@@ -198,3 +198,37 @@ func TestTheDeploymentIsAppliedLast(t *testing.T) {
 		t.Errorf("%s comes last: the first pods can miss it", last)
 	}
 }
+
+func TestSecretsReachTheClusterBeforeThePods(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".shipyard", "manifests", "apps", "blog")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	manifest := "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: blog\n  namespace: blog\n"
+	if err := os.WriteFile(filepath.Join(dir, "deployment.yaml"), []byte(manifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	one := int32(1)
+	ready := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: "blog", Namespace: "blog"},
+		Spec:       appsv1.DeploymentSpec{Replicas: &one, Selector: &metav1.LabelSelector{}},
+		Status:     appsv1.DeploymentStatus{Replicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1},
+	}
+	c := deleteClient("blog")
+	c.clientset = fake.NewSimpleClientset(ready)
+	secret := "apiVersion: v1\nkind: Secret\nmetadata:\n  name: blog-secrets\n  namespace: blog\n"
+	if err := c.ApplyManifests("blog", "blog", "blog", []byte(secret)); err != nil {
+		t.Fatal(err)
+	}
+	var created []string
+	for _, action := range c.dynamicClient.(*dynamicfake.FakeDynamicClient).Actions() {
+		if action.GetVerb() == "create" {
+			created = append(created, action.GetResource().Resource)
+		}
+	}
+	if strings.Join(created, " ") != "secrets deployments" {
+		t.Errorf("created %v", created)
+	}
+}

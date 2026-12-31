@@ -6,6 +6,7 @@ package e2e
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -324,6 +325,17 @@ func TestSecretChangeRestartsTheApp(t *testing.T) {
 	}
 	u.app(name, config("80"))
 	u.mustDeploy(dir)
+
+	history, err := os.ReadFile(filepath.Join(u.home, ".shipyard", "manifests", "shipyard.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(history), "not-a-port") {
+		t.Error("the history has the secret")
+	}
+	if files, err := filepath.Glob(filepath.Join(u.home, ".shipyard", "manifests", "apps", name, "*secret*")); err != nil || len(files) > 0 {
+		t.Errorf("secret files: %v, %v", files, err)
+	}
 }
 
 func TestDeployFromParis(t *testing.T) {

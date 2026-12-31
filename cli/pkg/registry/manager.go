@@ -39,14 +39,17 @@ func NewManager() (*Manager, error) {
 		return nil, fmt.Errorf("failed to initialize database: %w", err)
 	}
 
-	// Simple encryption key (in production, use proper key management)
-	key := make([]byte, 32)
-	copy(key, []byte("shipyard-secret-key-32-bytes!!!"))
-
-	return &Manager{
-		db:  db,
-		key: key,
-	}, nil
+	key, err := loadKey()
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	manager := &Manager{db: db, key: key}
+	if err := manager.replaceLegacyKey(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("failed to encrypt registry passwords again: %w", err)
+	}
+	return manager, nil
 }
 
 // AddRegistry adds a new registry credential (simplified)
@@ -101,7 +104,7 @@ func (m *Manager) GetRegistry(registryURL string) (*Registry, error) {
 	// Decrypt password
 	registry.Password, err = m.decrypt(encryptedPassword)
 	if err != nil {
-		return nil, fmt.Errorf("failed to decrypt password: %w", err)
+		return nil, fmt.Errorf("cannot read the saved password of %s (%w): run shipyard registry remove %s, then add it again", registry.RegistryURL, err, registry.RegistryURL)
 	}
 
 	return &registry, nil
@@ -149,7 +152,7 @@ func (m *Manager) GetDefaultRegistry() (*Registry, error) {
 	// Decrypt password
 	registry.Password, err = m.decrypt(encryptedPassword)
 	if err != nil {
-		return nil, fmt.Errorf("failed to decrypt password: %w", err)
+		return nil, fmt.Errorf("cannot read the saved password of %s (%w): run shipyard registry remove %s, then add it again", registry.RegistryURL, err, registry.RegistryURL)
 	}
 
 	return &registry, nil
@@ -432,8 +435,7 @@ func (m *Manager) SelectRegistriesInteractive(imageName string) ([]*Registry, er
 			// Decrypt password for the selected registry
 			decryptedRegistry, err := m.GetRegistry(registry.RegistryURL)
 			if err != nil {
-				fmt.Printf("⚠️  Failed to get registry %s: %v\n", registry.RegistryURL, err)
-				continue
+				return nil, err // the app could not pull its image
 			}
 
 			selected = append(selected, decryptedRegistry)

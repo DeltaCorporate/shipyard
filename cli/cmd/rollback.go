@@ -118,7 +118,12 @@ func runRollback(targetIdentifier string) error {
 
 	// Apply manifests to Kubernetes
 	fmt.Println("☸️  Applying rollback to Kubernetes cluster...")
-	if err := client.ApplyManifests(config.App.Name, config.App.GetDNSName(), config.App.GetNamespace()); err != nil {
+	secrets, err := generator.Secrets()
+	if err != nil {
+		newVersionManager.UpdateVersionStatus(rollbackVersion.Version, "failed")
+		return err
+	}
+	if err := client.ApplyManifests(config.App.Name, config.App.GetDNSName(), config.App.GetNamespace(), secrets); err != nil {
 		// Mark rollback as failed
 		newVersionManager.UpdateVersionStatus(rollbackVersion.Version, "failed")
 		return err

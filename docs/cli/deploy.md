@@ -31,12 +31,10 @@ The deploy command requires a `paas.yaml` file in the current directory. See [Co
 
 1. **Validates** `paas.yaml` configuration
 2. **Generates** version identifier for deployment tracking
-3. **Creates** registry secrets (if using private images)
+3. **Prepares** secrets, which go to the cluster without any file
 4. **Generates** Kubernetes manifests:
    - `manifests/apps/{app-name}/deployment.yaml`
-   - `manifests/apps/{app-name}/secrets.yaml` 
    - `manifests/apps/{app-name}/service.yaml`
-   - `manifests/apps/{app-name}/registry-secret.yaml` (if needed)
 5. **Updates** the ingress of the app (if domains configured)
 6. **Applies** manifests to Kubernetes cluster
 7. **Waits** until every replica runs the new version, 5 minutes at most
@@ -65,7 +63,6 @@ Expected output:
 🚀 Starting deployment for web-app...
 📁 Created directory: manifests/apps/web-app
 📄 Generated: manifests/apps/web-app/deployment.yaml (version: v1703123456)
-📄 Generated: manifests/apps/web-app/secrets.yaml
 📄 Generated: manifests/apps/web-app/service.yaml
 ☸️  Applying manifests to Kubernetes cluster...
 ✅ Deployment successful!
@@ -100,9 +97,7 @@ Output includes registry secret:
 ```
 🚀 Starting deployment for private-app...
 📁 Created directory: manifests/apps/private-app
-🔐 Generated: manifests/apps/private-app/registry-secret.yaml (registry: ghcr.io)
 📄 Generated: manifests/apps/private-app/deployment.yaml (version: v1703123500)
-📄 Generated: manifests/apps/private-app/secrets.yaml
 📄 Generated: manifests/apps/private-app/service.yaml
 ☸️  Applying manifests to Kubernetes cluster...
 ✅ Deployment successful!

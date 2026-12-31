@@ -1,9 +1,26 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"sync"
 )
+
+var warnOnce sync.Once
+
+// Protect removes the rights of other accounts on a file or a directory. It only warns when this
+// is not possible, for example on a volume that belongs to another account.
+func Protect(path string, mode os.FileMode) {
+	info, err := os.Stat(path)
+	if err == nil && runtime.GOOS != "windows" && info.Mode().Perm()&^mode != 0 {
+		err = os.Chmod(path, mode)
+	}
+	if err != nil {
+		warnOnce.Do(func() { fmt.Fprintf(os.Stderr, "⚠️  Other accounts of this machine may read %s: %v\n", path, err) })
+	}
+}
 
 // GetShipyardDir returns the global Shipyard directory (~/.shipyard)
 func GetShipyardDir() (string, error) {
@@ -15,9 +32,11 @@ func GetShipyardDir() (string, error) {
 	shipyardDir := filepath.Join(homeDir, ".shipyard")
 
 	// Create directory if it doesn't exist
-	if err := os.MkdirAll(shipyardDir, 0755); err != nil {
+	if err := os.MkdirAll(shipyardDir, 0700); err != nil {
 		return "", err
 	}
+
+	Protect(shipyardDir, 0700) // older versions let every account of the machine read it
 
 	return shipyardDir, nil
 }
@@ -32,7 +51,7 @@ func GetManifestsDir() (string, error) {
 	manifestsDir := filepath.Join(shipyardDir, "manifests")
 
 	// Create directory if it doesn't exist
-	if err := os.MkdirAll(manifestsDir, 0755); err != nil {
+	if err := os.MkdirAll(manifestsDir, 0700); err != nil {
 		return "", err
 	}
 
@@ -59,7 +78,7 @@ func GetAppsDir() (string, error) {
 	appsDir := filepath.Join(manifestsDir, "apps")
 
 	// Create directory if it doesn't exist
-	if err := os.MkdirAll(appsDir, 0755); err != nil {
+	if err := os.MkdirAll(appsDir, 0700); err != nil {
 		return "", err
 	}
 
@@ -76,7 +95,7 @@ func GetSharedDir() (string, error) {
 	sharedDir := filepath.Join(manifestsDir, "shared")
 
 	// Create directory if it doesn't exist
-	if err := os.MkdirAll(sharedDir, 0755); err != nil {
+	if err := os.MkdirAll(sharedDir, 0700); err != nil {
 		return "", err
 	}
 
