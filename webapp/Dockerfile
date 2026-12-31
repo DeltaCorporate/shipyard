@@ -1,54 +1,27 @@
-# Dockerfile pour admin-escape-nation avec Bun
-FROM oven/bun:1-alpine AS builder
-
-# Définir le répertoire de travail
+FROM node:22-alpine AS builder
 WORKDIR /app
-
-# Copier les fichiers de dépendances
-COPY package.json bun.lock ./
-
-# Installer les dépendances
-RUN bun install --frozen-lockfile
-
-# Copier le reste du code source
+COPY package.json package-lock.json ./
+RUN npm ci
 COPY . .
 
-# Variables d'environnement pour le build (Next.js)
-ARG NEXT_PUBLIC_API_URL=https:/server.shipyard.com/v1
+# Address of the Shipyard API as the browser sees it. It is part of the build:
+# another address needs another image.
+ARG NEXT_PUBLIC_API_URL=http://localhost:8080
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV NEXT_STANDALONE=1
+RUN npm run build
 
-# Construire l'application
-RUN bun run build
-
-# Stage 2: Production stage avec Node.js (Next.js nécessite Node pour le runtime)
-FROM node:22-alpine AS runner
-
-# Créer un utilisateur non-root pour la sécurité
-RUN addgroup --system --gid 1001 nodejs
-RUN adduser --system --uid 1001 nextjs
-
-# Définir le répertoire de travail
+FROM node:22-alpine
 WORKDIR /app
-
-# Variables d'environnement
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000
-
-# Copier les fichiers nécessaires depuis le stage de build
+# Docker sets HOSTNAME to the container id, and the server would only listen there
+ENV HOSTNAME=0.0.0.0
 COPY --from=builder /app/public ./public
-COPY --from=builder /app/package.json ./
-COPY --from=builder /app/next.config.ts ./
-
-# Copier les fichiers de build Next.js
-COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
-COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
-
-# Passer à l'utilisateur non-root
-USER nextjs
-
-# Exposer le port
+COPY --from=builder /app/.next/standalone ./
+COPY --from=builder /app/.next/static ./.next/static
+USER node
 EXPOSE 3000
-
-# Commande de démarrage
 CMD ["node", "server.js"]

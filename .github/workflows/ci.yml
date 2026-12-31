@@ -144,6 +144,47 @@ jobs:
           kubectl --kubeconfig "$E2E_KUBECONFIG" get all,ingress --all-namespaces
           kubectl --kubeconfig "$E2E_KUBECONFIG" get events --all-namespaces --sort-by=.lastTimestamp | tail -n 60
 
+  webapp:
+    name: Webapp
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: webapp/package-lock.json
+
+      - name: Check types
+        working-directory: webapp
+        run: |
+          npm ci
+          npx tsc --noEmit
+
+      # Only critical ones stop a pull request: new advisories come out every week
+      - name: Look for known vulnerabilities
+        working-directory: webapp
+        run: |
+          npm audit || true
+          npm audit --audit-level=critical
+
+      - name: Build the image and open its pages
+        run: |
+          docker build -t webapp webapp
+          docker run -d --name webapp -p 3000:3000 webapp
+          for page in / /apps /deploy /monitoring; do
+            curl -sSf --retry 10 --retry-delay 1 --retry-all-errors -o /dev/null "http://localhost:3000$page"
+          done
+          style="$(curl -sSf http://localhost:3000/ | grep -o '/_next/static/[^"]*\.css' | head -n 1)"
+          curl -sSf -o /dev/null "http://localhost:3000${style:?no style sheet in the page}"
+
+      - name: Show the logs on failure
+        if: failure()
+        run: docker logs webapp
+
   build:
     name: Build CLI
     runs-on: ubuntu-latest
@@ -186,7 +227,7 @@ jobs:
   test-summary:
     name: Test Summary
     runs-on: ubuntu-latest
-    needs: [test-cli, test-database, e2e]
+    needs: [test-cli, test-database, e2e, webapp]
     if: always()
     steps:
       - name: Check test results
@@ -194,8 +235,9 @@ jobs:
           echo "CLI tests: ${{ needs.test-cli.result }}"
           echo "Database tests: ${{ needs.test-database.result }}"
           echo "End-to-end tests: ${{ needs.e2e.result }}"
+          echo "Webapp: ${{ needs.webapp.result }}"
 
-          if [ "${{ needs.test-cli.result }}" != "success" ] || [ "${{ needs.test-database.result }}" != "success" ] || [ "${{ needs.e2e.result }}" != "success" ]; then
+          if [ "${{ needs.test-cli.result }}" != "success" ] || [ "${{ needs.test-database.result }}" != "success" ] || [ "${{ needs.e2e.result }}" != "success" ] || [ "${{ needs.webapp.result }}" != "success" ]; then
             echo "❌ Some tests failed"
             exit 1
           fi
