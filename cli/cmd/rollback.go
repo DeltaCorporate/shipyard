@@ -141,6 +141,16 @@ func runRollback(targetIdentifier string) error {
 		}
 	}
 
+	applied := false
+	defer func() {
+		if err := generator.FinishRollback(applied); err != nil {
+			fmt.Printf("⚠️  Warning: failed to save the domains: %v\n", err)
+		}
+		if !applied && rollbackPrevious {
+			fmt.Println("💡 --previous tries the same version again. To choose another one: shipyard releases, then shipyard rollback <version>")
+		}
+	}()
+
 	fmt.Printf("📦 Generating rollback manifests...\n")
 
 	if err := generator.GenerateAppManifests(); err != nil {
@@ -168,6 +178,8 @@ func runRollback(targetIdentifier string) error {
 		newVersionManager.UpdateVersionError(rollbackVersion.Version, err.Error())
 		return err
 	}
+
+	applied = true
 
 	// Mark rollback as successful
 	if err := newVersionManager.UpdateVersionStatus(rollbackVersion.Version, "success"); err != nil {

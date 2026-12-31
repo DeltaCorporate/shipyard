@@ -63,12 +63,13 @@ func (m *Manager) AddRegistry(registryURL, username, password string, isDefault 
 	// Normalize registry URL
 	registryURL = normalizeRegistryURL(registryURL)
 
-	// Insert registry
+	// created_at is the date of the credentials. updated_at also moves with the default registry
 	query := `
 		INSERT INTO registry_credentials (registry_url, username, password, is_default)
 		VALUES (?, ?, ?, ?)
 		ON CONFLICT (registry_url) DO UPDATE SET
-			username = excluded.username, password = excluded.password, is_default = is_default OR excluded.is_default`
+			username = excluded.username, password = excluded.password, created_at = CURRENT_TIMESTAMP,
+			is_default = is_default OR excluded.is_default`
 
 	_, err = m.db.GetConnection().Exec(query, registryURL, username, encryptedPassword, isDefault)
 	if err != nil {

@@ -1,6 +1,8 @@
 package domains
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
@@ -45,6 +47,20 @@ func NewManager() (*Manager, error) {
 	return &Manager{
 		db: db,
 	}, nil
+}
+
+// Find returns a domain, with its default settings and no app when it is not saved.
+func (m *Manager) Find(hostname string) (Domain, error) {
+	domain := Domain{Hostname: hostname, BaseDomain: extractBaseDomain(hostname), Path: "/", SSLEnabled: true}
+	err := m.db.GetConnection().QueryRow(`
+		SELECT a.name, d.path, d.ssl_enabled
+		FROM domains d
+		JOIN apps a ON d.app_id = a.id
+		WHERE d.hostname = ?`, hostname).Scan(&domain.AppName, &domain.Path, &domain.SSLEnabled)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return domain, fmt.Errorf("failed to find domain %s: %w", hostname, err)
+	}
+	return domain, nil
 }
 
 // AddDomain adds a new domain for an app

@@ -27,7 +27,7 @@ shipyard rollback [version|image-tag] [flags]
 
 A rollback restores the whole configuration of the version: environment variables, resources, scaling, health checks, service, domains and registries. It also restores the exact image. Shipyard saves its digest at each deployment, so you get the same image even if a tag such as `latest` moved since then.
 
-The domains are those that the app had then, including those of `shipyard domain add`. The registries are saved without their password: this machine must still have the credentials of the registry, or the rollback stops before it changes anything. For versions deployed before v0.1.1, Shipyard does not know them. The app then keeps its current registries and, if the `paas.yaml` of the version had no `domains`, its current domains.
+The domains are those that the app had then, including those of `shipyard domain add`. The registries are saved without their password: this machine must still have the credentials of the registry, or the rollback stops before it changes anything. If it has another account for it, the rollback uses that one and says so. A domain that belongs to another app now stays there. For versions deployed before v0.1.1, Shipyard does not know them. The app then keeps its current registries and, if the `paas.yaml` of the version had no `domains`, its current domains.
 
 Some things do not come back:
 

@@ -258,6 +258,30 @@ func TestRollbackRestoresEverything(t *testing.T) {
 	check(t, expectServedBy(oldHost, name))
 }
 
+// The history of a machine does not know the domains that another one added.
+func TestRollbackKeepsTheDomainsOfAnotherMachine(t *testing.T) {
+	t.Parallel()
+	a, b := newUser(t), newUser(t)
+	name := unique("e2e-machines")
+	cleanNamespaces(t, name)
+	host := name + ".test"
+	dirA := a.app(name, whoami(name, imageV1, 80, ""))
+	if _, err := a.shipyard(dirA, time.Minute, "domain", "add", host); err != nil {
+		t.Fatal(err)
+	}
+	a.mustDeploy(dirA)
+
+	dirB := b.app(name, whoami(name, imageV1, 80, ""))
+	b.mustDeploy(dirB)
+	b.app(name, whoami(name, imageV2, 80, ""))
+	b.mustDeploy(dirB)
+	if _, err := b.shipyard(dirB, 2*time.Minute, "rollback", "--previous"); err != nil {
+		t.Fatal(err)
+	}
+	check(t, expectHosts(name, host))
+	check(t, expectServedBy(host, name))
+}
+
 // An app only gets the credentials that it needs, and new ones at its next deploy.
 func TestRegistryCredentials(t *testing.T) {
 	t.Parallel()

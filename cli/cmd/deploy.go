@@ -5,7 +5,6 @@ import (
 	"log"
 	"strings"
 
-	"github.com/shipyard/cli/pkg/domains"
 	"github.com/shipyard/cli/pkg/k8s"
 	"github.com/shipyard/cli/pkg/manifests"
 	versionpkg "github.com/shipyard/cli/pkg/version"
@@ -70,21 +69,13 @@ func saveLive(client *k8s.Client, versions *manifests.VersionManager, config *ma
 		if err != nil {
 			return err
 		}
-		live := &manifests.LiveState{Domains: []string{}, PullSecrets: map[string]k8s.RegistryAccount{}}
+		live := &manifests.LiveState{}
 		if live.PullSecrets, err = client.RegistryAccounts(name, namespace, secrets); err != nil {
 			return err
 		}
-		domainManager, err := domains.NewManager()
-		if err != nil {
+		// Not those of this machine: someone can have added one from another
+		if live.Domains, err = client.PublishedDomains(name, namespace); err != nil {
 			return err
-		}
-		defer domainManager.Close()
-		current, err := domainManager.GetDomainsForApp(config.App.Name)
-		if err != nil {
-			return err
-		}
-		for _, domain := range current {
-			live.Domains = append(live.Domains, domain.Hostname)
 		}
 		return versions.SaveLive(version, digest, live)
 	}()

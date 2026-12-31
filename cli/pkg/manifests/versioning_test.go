@@ -2,6 +2,8 @@ package manifests
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -85,6 +87,7 @@ func TestRestoreDomains(t *testing.T) {
 		"known":     {&LiveState{Domains: []string{"old.test"}}, []string{"old.test"}},
 		"none":      {&LiveState{}, nil},
 		"not known": {nil, []string{"now.test", "old.test"}},
+		"taken":     {&LiveState{Domains: []string{"old.test", "shop.test"}}, []string{"old.test"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("HOME", t.TempDir())
@@ -98,9 +101,34 @@ func TestRestoreDomains(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if err := manager.AddDomain("shop", "shop.test"); err != nil {
+				t.Fatal(err)
+			}
 			g := NewGenerator(&Config{App: AppConfig{Name: "blog", Image: "app:1", Port: 80}})
 			g.Restore(tc.live)
+			removed := filepath.Join(g.outputDir, "apps", "blog", k8s.RemovedIngressFile)
+
+			// A rollback that fails changes nothing for the next deploy
 			if err := g.UpdateIngress(); err != nil {
+				t.Fatal(err)
+			}
+			if err := g.FinishRollback(false); err != nil {
+				t.Fatal(err)
+			}
+			if saved, err := manager.GetDomainsForApp("blog"); err != nil || len(saved) != 2 {
+				t.Errorf("after a failure: %v, %v", saved, err)
+			}
+			if _, err := os.Stat(removed); !os.IsNotExist(err) {
+				t.Errorf("after a failure, the next deploy removes the ingress: %v", err)
+			}
+
+			if err := g.UpdateIngress(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(removed); (err == nil) != (len(tc.want) == 0) {
+				t.Errorf("mark to remove the ingress: %v", err)
+			}
+			if err := g.FinishRollback(true); err != nil {
 				t.Fatal(err)
 			}
 			current, err := manager.GetDomainsForApp("blog")
@@ -143,6 +171,7 @@ func TestRegistrySecretsWithoutQuestions(t *testing.T) {
 		{"not from Shipyard", account("", "", time.Time{}), nil, "", 1, false},
 		{"rollback to a private image", nil, &LiveState{PullSecrets: account("ghcr.io", "me", now)}, "ghcr.io", 1, false},
 		{"rollback to another registry", account("docker.io", "me", now), &LiveState{PullSecrets: account("ghcr.io", "me", now)}, "ghcr.io", 1, false},
+		{"rollback to a former account", account("ghcr.io", "me", now.Add(-time.Hour)), &LiveState{PullSecrets: account("ghcr.io", "former", now)}, "ghcr.io", 1, false},
 		{"rollback to a public image", account("ghcr.io", "me", now), &LiveState{}, "", 0, false},
 		{"rollback without the credentials", nil, &LiveState{PullSecrets: account("quay.io", "me", now)}, "", 0, true},
 	} {
@@ -154,6 +183,10 @@ func TestRegistrySecretsWithoutQuestions(t *testing.T) {
 			}
 			defer manager.Close()
 			if err := manager.AddRegistry("ghcr.io", "me", "token", true); err != nil {
+				t.Fatal(err)
+			}
+			// Only a new token has a new date
+			if err := manager.AddRegistry("docker.io", "me", "token", true); err != nil {
 				t.Fatal(err)
 			}
 			g := NewGenerator(&Config{App: AppConfig{Name: "blog", Image: "ghcr.io/me/app:1", Port: 80}})

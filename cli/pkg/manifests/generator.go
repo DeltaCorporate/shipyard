@@ -23,6 +23,7 @@ type Generator struct {
 	deployedAccounts map[string]k8s.RegistryAccount
 	rollback         bool
 	restored         *LiveState       // of the version of the rollback, nil when it is not known
+	restoredHosts    []string         // the domains that the rollback publishes, nil when they do not change
 	secrets          []runtime.Object // For the cluster only: they never touch the disk
 }
 

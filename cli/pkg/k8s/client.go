@@ -47,6 +47,24 @@ func (c *Client) UsePullSecret(name string) {
 	c.pullSecrets = append(c.pullSecrets, name)
 }
 
+// PublishedDomains returns the domains that the ingress of an app serves.
+func (c *Client) PublishedDomains(name, namespace string) ([]string, error) {
+	hosts := []string{}
+	ingress, err := c.clientset.NetworkingV1().Ingresses(namespace).Get(context.TODO(), name, metav1.GetOptions{})
+	if k8serrors.IsNotFound(err) {
+		return hosts, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get ingress %s: %w", name, err)
+	}
+	for _, rule := range ingress.Spec.Rules {
+		if rule.Host != "" {
+			hosts = append(hosts, rule.Host)
+		}
+	}
+	return hosts, nil
+}
+
 // RunningVersion returns the version of Shipyard that the Deployment of an app comes from, or "".
 func (c *Client) RunningVersion(name, namespace string) (string, error) {
 	deployment, err := c.clientset.AppsV1().Deployments(namespace).Get(context.TODO(), name, metav1.GetOptions{})

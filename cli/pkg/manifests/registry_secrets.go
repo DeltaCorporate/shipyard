@@ -96,7 +96,7 @@ func (g *Generator) renewRegistrySecret(manager *registry.Manager, name string) 
 				name, account.Username, account.Registry, candidate.Username)
 			return nil
 		}
-		if candidate.UpdatedAt.Before(account.SavedAt) {
+		if candidate.CreatedAt.Before(account.SavedAt) {
 			return nil // someone deployed a newer token from another machine
 		}
 		credentials, err := manager.GetRegistry(candidate.RegistryURL)
@@ -121,7 +121,7 @@ func (g *Generator) restoreRegistrySecrets(manager *registry.Manager) ([]string,
 		if wanted.Registry == "" {
 			continue // the user created it
 		}
-		if wanted.Registry == current.Registry && wanted.Username == current.Username {
+		if wanted.Registry == current.Registry { // its account can be a new one
 			if err := g.renewRegistrySecret(manager, name); err != nil {
 				return nil, err
 			}
@@ -131,6 +131,10 @@ func (g *Generator) restoreRegistrySecrets(manager *registry.Manager) ([]string,
 		if err != nil {
 			return nil, fmt.Errorf("this version used %s, and this machine cannot open it. Run shipyard registry add %s first: %w",
 				wanted.Registry, wanted.Registry, err)
+		}
+		if credentials.Username != wanted.Username {
+			fmt.Printf("⚠️  This version used the account %s of %s. This machine has %s, which the app will use\n",
+				wanted.Username, wanted.Registry, credentials.Username)
 		}
 		if err := g.addRegistrySecret(manager, name, credentials); err != nil {
 			return nil, err
@@ -168,7 +172,7 @@ func (g *Generator) addRegistrySecret(manager *registry.Manager, name string, cr
 	if err != nil {
 		return fmt.Errorf("failed to marshal docker config: %w", err)
 	}
-	savedAt := credentials.UpdatedAt
+	savedAt := credentials.CreatedAt
 	if savedAt.IsZero() { // typed during this deploy
 		savedAt = time.Now()
 	}
