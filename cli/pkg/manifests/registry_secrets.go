@@ -17,6 +17,7 @@ const registrySecretTemplate = `apiVersion: v1
 kind: Secret
 metadata:
   name: {{ .SecretName }}
+  namespace: {{ .Namespace }}
   labels:
     app: {{ .AppName }}
     managed-by: shipyard
@@ -28,6 +29,7 @@ data:
 // RegistrySecretData represents data for generating registry secrets
 type RegistrySecretData struct {
 	SecretName       string
+	Namespace        string
 	AppName          string
 	DockerConfigJSON string
 }
@@ -103,15 +105,16 @@ func (g *Generator) generateSingleRegistrySecret(appDir string, selectedRegistry
 	// Generate unique secret name
 	var secretName string
 	if index == 0 {
-		secretName = fmt.Sprintf("%s-registry-secret", g.config.App.Name)
+		secretName = fmt.Sprintf("%s-registry-secret", g.config.App.GetDNSName())
 	} else {
-		secretName = fmt.Sprintf("%s-registry-secret-%d", g.config.App.Name, index+1)
+		secretName = fmt.Sprintf("%s-registry-secret-%d", g.config.App.GetDNSName(), index+1)
 	}
 
 	// Create secret data
 	secretData := RegistrySecretData{
 		SecretName:       secretName,
-		AppName:          g.config.App.Name,
+		Namespace:        g.config.App.GetNamespace(),
+		AppName:          g.config.App.GetDNSName(),
 		DockerConfigJSON: dockerConfigB64,
 	}
 

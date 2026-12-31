@@ -6,6 +6,7 @@ package e2e
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -69,6 +70,16 @@ func TestTwoAppsOnOneDomain(t *testing.T) {
 	u.mustDeploy(u.app(blog, whoami(blog, imageV1, 8082, "domains: [blog."+domain+"]\n")))
 	knownBug(t, "SHIP-8", "answered 404", expectServedBy("blog."+domain, blog))
 	knownBug(t, "SHIP-8", "answered 404", expectServedBy("shop."+domain, shop))
+
+	// Deleting one app leaves the route of the other.
+	if _, err := u.shipyard(u.home, 3*time.Minute, "delete", blog, "--force"); err != nil {
+		t.Fatal(err)
+	}
+	hosts, err := kubectl("get", "ingress", "-A", "-o", "jsonpath={.items[*].spec.rules[*].host}")
+	check(t, err)
+	if strings.Contains(hosts, "blog."+domain) || !strings.Contains(hosts, "shop."+domain) {
+		t.Errorf("hosts after the delete: %s", hosts)
+	}
 }
 
 func TestRedeployAndRollback(t *testing.T) {
@@ -185,15 +196,73 @@ func TestStatusLogsAndDelete(t *testing.T) {
 				t.Error("logs of an unknown app exit with code 0")
 			}
 
-			_, err := u.shipyard(dir, 2*time.Minute, "delete", tc.name, "--force")
+			neighbour := unique("e2e-neighbour")
+			if tc.namespace != tc.name {
+				u.mustDeploy(u.app(neighbour, strings.Replace(
+					whoami(neighbour, imageV1, 80, ""), "app:\n", "app:\n  namespace: "+tc.namespace+"\n", 1)))
+			}
+
+			// Without the cluster, nothing is forgotten.
+			offline := *u
+			offline.kubeconfig = filepath.Join(t.TempDir(), "config")
+			if _, err := kubectlWith(offline.kubeconfig, "config", "set-cluster", "down", "--server=https://127.0.0.1:1"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := kubectlWith(offline.kubeconfig, "config", "set-context", "down", "--cluster=down"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := kubectlWith(offline.kubeconfig, "config", "use-context", "down"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := offline.shipyard(dir, time.Minute, "delete", tc.name, "--force"); err == nil {
+				t.Error("delete succeeds without a cluster")
+			}
+			check(t, u.expectOutput(dir, "v1.10.2", "releases"))
+
+			_, err := u.shipyard(dir, 3*time.Minute, "delete", tc.name, "--force")
 			check(t, err)
-			gone := expectGone(tc.namespace, tc.name)
-			if tc.namespace == tc.name {
-				check(t, gone)
-			} else {
-				knownBug(t, "SHIP-9", "still in the cluster after delete", gone)
+			check(t, expectGone(tc.namespace, tc.name))
+			if tc.namespace != tc.name {
+				check(t, expectImage(tc.namespace, neighbour, imageV1))
+			}
+			if _, err := u.shipyard(dir, time.Minute, "delete", tc.name, "--force"); err == nil {
+				t.Error("deleting an unknown app exits with code 0")
 			}
 		})
+	}
+}
+
+// Two people use the same app name on one cluster.
+func TestDeleteKeepsWhatBelongsToOthers(t *testing.T) {
+	t.Parallel()
+	mine, theirs := newUser(t), newUser(t)
+	name, team := unique("e2e-namesake"), unique("e2e-namesake-team")
+	cleanNamespaces(t, name, team)
+
+	theirs.mustDeploy(theirs.app(name, whoami(name, imageV1, 80, "")))
+
+	// This machine never deployed the app: its name is not enough.
+	if out, err := mine.shipyard(mine.home, time.Minute, "delete", name, "--force"); err == nil {
+		t.Errorf("the app of someone else can be deleted by its name:\n%s", out)
+	}
+	check(t, expectImage(name, name, imageV1))
+
+	mine.mustDeploy(mine.app(name, strings.Replace(whoami(name, imageV1, 80, ""), "app:\n", "app:\n  namespace: "+team+"\n", 1)))
+	if _, err := mine.shipyard(mine.home, 3*time.Minute, "delete", name, "--force"); err != nil {
+		t.Fatal(err)
+	}
+	check(t, expectGone(team, name))
+	check(t, expectImage(name, name, imageV1))
+
+	// A secret made by hand keeps the namespace.
+	if _, err := kubectl("-n", name, "create", "secret", "generic", "by-hand", "--from-literal=key=value"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := theirs.shipyard(theirs.home, 3*time.Minute, "delete", name, "--force"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := kubectl("-n", name, "get", "secret", "by-hand"); err != nil {
+		t.Errorf("the secret is gone: %v", err)
 	}
 }
 

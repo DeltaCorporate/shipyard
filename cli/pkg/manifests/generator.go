@@ -105,22 +105,9 @@ func (g *Generator) UpdateIngressManifests() error {
 	return g.UpdateIngressFromDatabase(g.config.App.Name)
 }
 
-// CreateK8sClient creates a new Kubernetes client
-func CreateK8sClient() (*k8s.Client, error) {
-	return k8s.NewClient()
-}
-
-// DeleteManifestsFromDirectory deletes all Kubernetes resources from manifest files in a directory
-func DeleteManifestsFromDirectory(client *k8s.Client, directory string) error {
-	if client == nil {
-		return fmt.Errorf("client is nil")
-	}
-
-	// Extract app name from directory path
-	appName := filepath.Base(directory)
-
-	// Use the client's delete method
-	return client.DeleteManifests(appName)
+// NamespaceFile is the name of the shared manifest of a namespace
+func NamespaceFile(namespace string) string {
+	return fmt.Sprintf("namespace-%s.yaml", namespace)
 }
 
 // generateNamespace creates a namespace manifest if needed
@@ -137,7 +124,7 @@ func (g *Generator) generateNamespace() error {
 		return fmt.Errorf("failed to create shared directory %s: %w", sharedDir, err)
 	}
 
-	namespacePath := filepath.Join(sharedDir, fmt.Sprintf("namespace-%s.yaml", targetNamespace))
+	namespacePath := filepath.Join(sharedDir, NamespaceFile(targetNamespace))
 
 	// Check if namespace file already exists
 	if _, err := os.Stat(namespacePath); err == nil {

@@ -12,9 +12,11 @@ shipyard delete [app-name] [flags]
 
 The `delete` command removes an application and cleans up all associated resources:
 
-- **Kubernetes resources**: deployment, service, ingress, secrets, ConfigMaps, HPA
-- **Local manifest files**: removes the entire app directory from `manifests/apps/`
+- **Kubernetes resources**: deployment, service, routes, secrets, ConfigMaps, HPA, in the namespace where the app runs
+- **Local manifest files**: removes the app directory from `~/.shipyard/manifests/apps/`
 - **Database entries**: removes app data, deployment history, metrics, and events
+
+It does not need `kubectl`.
 
 ## Examples
 
@@ -58,6 +60,7 @@ shipyard delete hello-world --yes
 | `--all` | Delete all applications |
 | `--force` | Force deletion without confirmation |
 | `--yes` | Automatically confirm deletion |
+| `--forget` | Only drop local files and history, without looking at the cluster |
 | `-h, --help` | Help for delete command |
 
 ## Interactive Confirmation
@@ -67,7 +70,7 @@ By default, `shipyard delete` will prompt for confirmation before deleting:
 ```bash
 $ shipyard delete hello-world
 ⚠️  This will permanently delete the application 'hello-world' and all its resources:
-   - Kubernetes deployment, service, ingress, secrets
+   - Kubernetes deployment, service, routes and secrets in namespace 'hello-world'
    - Local manifest files
    - Database entries and deployment history
 
@@ -84,14 +87,14 @@ The following Kubernetes resources are removed:
 - **Service**: Load balancer and service discovery
 - **Secrets**: Application secrets and registry credentials
 - **ConfigMaps**: Configuration data
-- **Ingress**: HTTP/HTTPS routing rules
+- **Ingress**: HTTP/HTTPS routing rules of the app. The rules of other apps on the same domain stay
 - **HorizontalPodAutoscaler**: Auto-scaling configuration
+- **Namespace**: only when it has the name of the app, was created by Shipyard, and holds nothing else. A volume, a database, another app, a job, a Secret, a ConfigMap, a service account, a role or a network policy that you added keeps it. Custom resources are not checked. A namespace chosen with `app.namespace` is never deleted
 
 ### Local Files
 
-- **Manifest directory**: `manifests/apps/[app-name]/` and all contents
+- **Manifest directory**: `~/.shipyard/manifests/apps/[app-name]/` and all contents
 - **Generated YAML files**: deployment.yaml, service.yaml, secrets.yaml, etc.
-- **Empty directories**: Automatically removes empty parent directories after cleanup
 
 ### Database Data
 
@@ -110,11 +113,29 @@ Database deletions use transactions to ensure atomicity:
 - If any part of the deletion fails, the entire operation is rolled back
 - Prevents partial deletions that could leave the system in an inconsistent state
 
-### Graceful Handling
+### Nothing Is Forgotten
 
-- Resources that don't exist are silently skipped
-- Warnings are displayed for resources that couldn't be deleted
-- The command continues even if some cleanup operations fail
+- Resources that are already gone are skipped
+- If the cluster cannot be cleaned up, the command stops with exit code 1 and keeps the local files and history: run it again once the problem is solved
+- With `--all`, the other apps are still deleted, and the exit code is 1 if one failed
+
+### Namespaces
+
+Without a name, the app is deleted from the namespace of `paas.yaml`. With a name, from the namespace of its last deployment made on this machine. If it does not run there but somewhere else, it may be the app of someone else: the command stops and asks you to choose:
+
+```bash
+SHIPYARD_NAMESPACE=staging shipyard delete hello-world
+```
+
+If this machine also deployed the app to another namespace where it still runs, its local files and history stay.
+
+### Wrong Cluster
+
+If the cluster has nothing of an app that you deployed, the command fails and keeps the local files and history: you may be connected to another cluster. When the app really no longer exists:
+
+```bash
+shipyard delete hello-world --forget
+```
 
 ### Confirmation Prompts
 
@@ -130,22 +151,17 @@ Common scenarios and how they're handled:
 
 ```bash
 $ shipyard delete nonexistent-app
-ℹ️  No apps found to delete
+❌ Deletion failed: app not found in the cluster: nonexistent-app
 ```
 
 ### Kubernetes Access Issues
 
 ```bash
-$ shipyard delete hello-world
-☸️  Deleting Kubernetes resources for hello-world...
-⚠️  Warning: Failed to delete some Kubernetes resources: connection refused
-📁 Cleaning up local manifest files...
-✅ Successfully deleted app: hello-world
+$ shipyard delete hello-world --yes
+❌ Deletion failed: failed to look for app hello-world: connection refused
 ```
 
-### Partial Failures
-
-The command will attempt to clean up all resources and report warnings for any failures, but will still complete successfully if the core deletion succeeds.
+The app is still known locally: run the command again when the cluster answers.
 
 ## Use Cases
 
@@ -159,22 +175,6 @@ shipyard delete test-app --yes
 
 # Remove all test deployments
 shipyard delete --all --force
-```
-
-### CI/CD Integration
-
-Use in automation scripts:
-
-```bash
-#!/bin/bash
-# Deploy new version
-shipyard deploy
-
-# If deployment fails, clean up
-if [ $? -ne 0 ]; then
-    shipyard delete --force
-    exit 1
-fi
 ```
 
 ### Environment Reset

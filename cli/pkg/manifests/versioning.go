@@ -525,7 +525,9 @@ func (vm *VersionManager) DeleteApp() error {
 		"domains",
 		"metrics",
 		"health_checks",
+		"alerts",
 		"events",
+		"monitoring_config",
 	}
 
 	for _, table := range tables {

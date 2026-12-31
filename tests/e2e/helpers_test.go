@@ -70,13 +70,14 @@ func run(m *testing.M) int {
 
 // user is one Shipyard user: an isolated HOME, so an isolated local state.
 type user struct {
-	t    *testing.T
-	home string
-	tz   string
+	t          *testing.T
+	home       string
+	tz         string
+	kubeconfig string
 }
 
 func newUser(t *testing.T) *user {
-	return &user{t: t, home: t.TempDir(), tz: "UTC"}
+	return &user{t: t, home: t.TempDir(), tz: "UTC", kubeconfig: os.Getenv("E2E_KUBECONFIG")}
 }
 
 func (u *user) env() []string {
@@ -91,7 +92,7 @@ func (u *user) env() []string {
 	}
 	return append(env,
 		"HOME="+u.home,
-		"KUBECONFIG="+os.Getenv("E2E_KUBECONFIG"),
+		"KUBECONFIG="+u.kubeconfig,
 		"TZ="+u.tz,
 	)
 }
@@ -147,7 +148,11 @@ func (u *user) mustDeploy(dir string) {
 
 // kubectl runs against the test cluster only.
 func kubectl(args ...string) (string, error) {
-	cmd := exec.Command("kubectl", append([]string{"--kubeconfig", os.Getenv("E2E_KUBECONFIG")}, args...)...)
+	return kubectlWith(os.Getenv("E2E_KUBECONFIG"), args...)
+}
+
+func kubectlWith(kubeconfig string, args ...string) (string, error) {
+	cmd := exec.Command("kubectl", append([]string{"--kubeconfig", kubeconfig}, args...)...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("kubectl %s: %w\n%s", strings.Join(args, " "), err, out)

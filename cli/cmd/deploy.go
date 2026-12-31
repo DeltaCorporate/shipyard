@@ -137,7 +137,7 @@ func runDeploy() error {
 	// 5. Apply manifests to Kubernetes
 	fmt.Println("☸️  Applying to Kubernetes cluster...")
 	fmt.Printf("🔧 Applying manifests for %s...\n", config.App.Name)
-	if err := client.ApplyManifestsWithNamespace(config.App.Name, config.App.GetNamespace()); err != nil {
+	if err := client.ApplyManifests(config.App.Name, config.App.GetDNSName(), config.App.GetNamespace()); err != nil {
 		// Mark deployment as failed
 		versionManager.UpdateVersionStatus(deployVersion.Version, "failed")
 

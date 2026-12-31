@@ -48,6 +48,29 @@ func (c *Client) Namespace() string {
 	return c.namespace
 }
 
+// FindAppHere is FindApp for the namespace of this client only.
+func (c *Client) FindAppHere(name string) ([]string, error) {
+	return c.findApp(name, c.namespace)
+}
+
+// FindApp returns the namespaces where Shipyard deployed an app with this name.
+func (c *Client) FindApp(name string) ([]string, error) {
+	return c.findApp(name, metav1.NamespaceAll)
+}
+
+func (c *Client) findApp(name, namespace string) ([]string, error) {
+	deployments, err := c.clientset.AppsV1().Deployments(namespace).List(
+		context.TODO(), metav1.ListOptions{LabelSelector: managedBySelector + "," + appSelector(name)})
+	if err != nil {
+		return nil, fmt.Errorf("failed to look for app %s: %w", name, namespaceHint(err))
+	}
+	var namespaces []string
+	for _, deployment := range deployments.Items {
+		namespaces = append(namespaces, deployment.Namespace)
+	}
+	return namespaces, nil
+}
+
 // LocateApp returns a client working in the namespace where the app runs. The name is the
 // one of its Deployment. SHIPYARD_NAMESPACE wins when it is set. The preferred namespace is
 // the one of the last deployment, if known: an app of this name elsewhere may be another one.
@@ -67,15 +90,9 @@ func (c *Client) LocateApp(name, preferred string) (*Client, error) {
 		}
 	}
 
-	deployments, err := c.clientset.AppsV1().Deployments(metav1.NamespaceAll).List(
-		context.TODO(), metav1.ListOptions{LabelSelector: managedBySelector + "," + appSelector(name)})
+	namespaces, err := c.FindApp(name)
 	if err != nil {
-		return nil, fmt.Errorf("failed to look for app %s: %w", name, namespaceHint(err))
-	}
-
-	var namespaces []string
-	for _, deployment := range deployments.Items {
-		namespaces = append(namespaces, deployment.Namespace)
+		return nil, err
 	}
 	if preferred != "" && len(namespaces) > 0 {
 		return nil, fmt.Errorf("app %s was last deployed to namespace %s, but runs in %s, maybe for someone else: choose one with SHIPYARD_NAMESPACE",
