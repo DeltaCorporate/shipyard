@@ -262,4 +262,4 @@ Add more origins in `main.go` if needed.
 
 ## License
 
-Part of the Shipyard project.
+Part of the Shipyard project, released under the MIT License with the Commons Clause. See [LICENSE](../LICENSE).

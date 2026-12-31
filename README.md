@@ -371,7 +371,17 @@ Shipyard automatically manages namespaces:
 
 ## 📄 License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+Shipyard is free to use, and its source code is available under the **MIT License with the Commons Clause**. See the [LICENSE](LICENSE) file for the full terms.
+
+In short:
+
+- ✅ Use it for free, including inside a company
+- ✅ Modify it and share it for free
+- ✅ Run your own paid product on it, such as an online shop or a SaaS app, when customers pay for that product and not for Shipyard
+- ❌ Sell Shipyard, or a modified copy whose value still comes mainly from Shipyard
+- ❌ Charge for a hosted Shipyard, or for consulting or support whose value comes mainly from Shipyard
+
+This summary is only a guide: the LICENSE file is what applies. Because selling is restricted, Shipyard is "source available" rather than "open source" as defined by the Open Source Initiative.
 
 ## 🔗 Links
 

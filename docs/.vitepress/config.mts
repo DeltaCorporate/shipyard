@@ -3,7 +3,7 @@ import { defineConfig } from 'vitepress'
 // https://vitepress.dev/reference/site-config
 export default defineConfig({
   title: "Shipyard",
-  description: "Open Source PaaS Platform for Kubernetes - Deploy applications with ease",
+  description: "Free, source-available PaaS platform for Kubernetes - Deploy applications with ease",
   base: '/shipyard/',
   head: [
     ['link', { rel: 'icon', href: '/favicon.ico' }]
@@ -88,8 +88,8 @@ export default defineConfig({
     ],
 
     footer: {
-      message: 'Released under the MIT License.',
-      copyright: 'Copyright © 2025 Shipyard Contributors'
+      message: 'Released under the MIT License with the Commons Clause.',
+      copyright: 'Copyright © 2025 Houmame LAZAR'
     },
 
     editLink: {
