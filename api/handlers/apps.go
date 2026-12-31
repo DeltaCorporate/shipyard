@@ -1,7 +1,11 @@
 package handlers
 
 import (
+	"errors"
+	"fmt"
+	"log"
 	"net/http"
+	"sort"
 	"time"
 
 	"github.com/gorilla/mux"
@@ -21,216 +25,190 @@ func NewAppsHandler(db *database.DB) *AppsHandler {
 
 // ListApps returns a list of all applications
 func (h *AppsHandler) ListApps(w http.ResponseWriter, r *http.Request) {
-	// Get all apps from database
-	conn := h.db.GetConnection()
-	rows, err := conn.Query(`
-		SELECT DISTINCT a.name
-		FROM apps a
-		ORDER BY a.name
-	`)
+	apps, err := listApps(h.db)
 	if err != nil {
-		respondError(w, "Failed to fetch apps", http.StatusInternalServerError)
+		respondAppError(w, err)
 		return
 	}
-	defer rows.Close()
-
-	var apps []models.AppSummary
-	for rows.Next() {
-		var appName string
-		if err := rows.Scan(&appName); err != nil {
-			continue
-		}
-
-		// Get latest metrics for this app
-		summary, err := h.db.GetMetricsSummaryForApp(appName, 5*time.Minute)
-		if err != nil {
-			// App exists but no metrics yet
-			apps = append(apps, models.AppSummary{
-				Name:   appName,
-				Status: "unknown",
-			})
-			continue
-		}
-
-		// Get health status
-		healthSummary, _ := h.db.GetHealthSummary(appName, 24*time.Hour)
-		healthStatus := "unknown"
-		if healthSummary != nil {
-			healthStatus = healthSummary.LastCheckStatus
-		}
-
-		apps = append(apps, models.AppSummary{
-			Name:         appName,
-			Status:       podStatus(summary.PodCount),
-			HealthStatus: healthStatus,
-			CPUUsage:     summary.AvgCPU,
-			MemoryUsage:  summary.AvgMemory,
-			Replicas:     int(summary.PodCount),
-		})
-	}
-
 	respondJSON(w, apps, http.StatusOK)
 }
 
 // GetApp returns detailed information about a specific app
 func (h *AppsHandler) GetApp(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	appName := vars["name"]
-
-	// Get app metrics
-	metrics, err := h.db.GetMetricsSummaryForApp(appName, 1*time.Hour)
+	name := mux.Vars(r)["name"]
+	summary, config, err := describeApp(h.db, name)
 	if err != nil {
-		respondError(w, "App not found", http.StatusNotFound)
+		respondAppError(w, err)
 		return
 	}
-
-	// Get health status
-	healthSummary, _ := h.db.GetHealthSummary(appName, 24*time.Hour)
-	healthStatus := "unknown"
-	if healthSummary != nil {
-		healthStatus = healthSummary.LastCheckStatus
+	domains, err := queryStrings(h.db, `SELECT d.hostname FROM domains d JOIN apps a ON a.id = d.app_id
+		WHERE a.name = ? ORDER BY d.hostname`, name)
+	if err != nil {
+		respondAppError(w, err)
+		return
 	}
-
-	app := models.AppDetails{
-		Name:         appName,
-		Status:       podStatus(metrics.PodCount),
-		HealthStatus: healthStatus,
-		Replicas:     int(metrics.PodCount),
-		Resources: models.ResourcesInfo{
-			CPU: models.ResourceMetric{
-				Current: formatCPU(metrics.AvgCPU),
-				Usage:   formatPercentage(metrics.AvgCPU),
-			},
-			Memory: models.ResourceMetric{
-				Current: formatMemory(metrics.AvgMemory),
-				Usage:   formatPercentage(metrics.AvgMemory / 512 * 100), // Assuming 512MB limit
-			},
-		},
+	deployments, err := listDeployments(h.db, name, 20)
+	if err != nil {
+		respondAppError(w, err)
+		return
 	}
+	envNames := []string{}
+	for key := range config.Env {
+		envNames = append(envNames, key)
+	}
+	sort.Strings(envNames)
 
-	respondJSON(w, app, http.StatusOK)
+	respondJSON(w, models.AppDetails{
+		AppSummary:  summary,
+		Port:        config.App.Port,
+		ServiceType: config.Service.Type,
+		CICD:        config.CICD.Enabled,
+		Resources:   models.ResourcesInfo{CPU: config.Resources.CPU, Memory: config.Resources.Memory},
+		Scaling:     models.ScalingInfo{Min: config.Scaling.Min, Max: config.Scaling.Max, TargetCPU: config.Scaling.TargetCPU},
+		Probes:      models.ProbesInfo{Liveness: config.Health.Liveness.Path, Readiness: config.Health.Readiness.Path},
+		Domains:     domains,
+		EnvNames:    envNames,
+		Deployments: deployments,
+	}, http.StatusOK)
+}
+
+// periods gives the duration of each period, and of the slices that the chart shows.
+var periods = map[string][2]time.Duration{
+	"1h":  {time.Hour, time.Minute},
+	"24h": {24 * time.Hour, 15 * time.Minute},
+	"7d":  {7 * 24 * time.Hour, time.Hour},
 }
 
 // GetAppMetrics returns metrics for a specific app
 func (h *AppsHandler) GetAppMetrics(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	appName := vars["name"]
-
-	// Parse query parameters
+	name := mux.Vars(r)["name"]
 	period := r.URL.Query().Get("period")
-	duration := 1 * time.Hour
-	if period == "24h" {
-		duration = 24 * time.Hour
-	} else if period == "7d" {
-		duration = 7 * 24 * time.Hour
+	if period == "" {
+		period = "1h"
 	}
-
-	// Get metrics from database
-	dbMetrics, err := h.db.GetMetricsForApp(appName, duration)
+	durations, ok := periods[period]
+	if !ok {
+		respondError(w, "The period must be 1h, 24h or 7d", http.StatusBadRequest)
+		return
+	}
+	id, err := appID(h.db, name)
 	if err != nil {
-		respondError(w, "Failed to fetch metrics", http.StatusInternalServerError)
+		respondAppError(w, err)
 		return
 	}
 
-	// Convert to API format
-	var cpuPoints, memoryPoints, podPoints []models.MetricPoint
-	for _, m := range dbMetrics {
-		point := models.MetricPoint{
-			Timestamp: m.Timestamp,
-			Value:     m.Value,
-			PodName:   m.PodName,
-		}
+	slice := int64(durations[1].Seconds())
+	last := time.Now().Unix() / slice
+	first := last - int64(durations[0]/durations[1]) + 1
+	points := make([]models.MetricPoint, last-first+1)
+	for i := range points {
+		points[i].Timestamp = time.Unix((first+int64(i))*slice, 0).UTC()
+	}
 
-		switch m.MetricType {
+	// Pods collected together share their timestamp: they are added up before the average
+	rows, err := h.db.GetConnection().Query(`
+		SELECT CAST(strftime('%s', substr(timestamp, 1, 19)) AS INTEGER) / ? AS slice, metric_type, AVG(total), MAX(total)
+		FROM (
+			SELECT CAST(timestamp AS TEXT) AS timestamp, metric_type, SUM(value) AS total FROM metrics
+			WHERE app_id = ? AND metric_type IN ('cpu', 'memory', 'replicas_ready') AND timestamp > datetime('now', ?)
+			GROUP BY timestamp, metric_type)
+		GROUP BY slice, metric_type`, slice, id, fmt.Sprintf("-%d seconds", int(durations[0].Seconds())))
+	if err != nil {
+		respondAppError(w, err)
+		return
+	}
+	defer rows.Close()
+
+	response := models.MetricsResponse{AppName: name, Period: period, Points: points}
+	for rows.Next() {
+		var index int64
+		var metric string
+		var average, highest float64
+		if err := rows.Scan(&index, &metric, &average, &highest); err != nil {
+			respondAppError(w, err)
+			return
+		}
+		if index < first || index > last {
+			continue
+		}
+		point := &points[index-first]
+		switch metric {
 		case "cpu":
-			cpuPoints = append(cpuPoints, point)
+			point.CPUMillicores = &average
+			response.Summary.CPUMax = highestOf(response.Summary.CPUMax, highest)
 		case "memory":
-			memoryPoints = append(memoryPoints, point)
-		case "pods":
-			podPoints = append(podPoints, point)
+			point.MemoryBytes = &average
+			response.Summary.MemoryMax = highestOf(response.Summary.MemoryMax, highest)
+		case "replicas_ready":
+			point.Pods = &average
 		}
 	}
-
-	// Get summary
-	summary, _ := h.db.GetMetricsSummaryForApp(appName, duration)
-
-	response := models.MetricsResponse{
-		AppName: appName,
-		Period:  period,
-		CPU:     cpuPoints,
-		Memory:  memoryPoints,
-		Pods:    podPoints,
-		Summary: models.MetricsSummary{
-			CPUAvg:    summary.AvgCPU,
-			CPUMax:    summary.MaxCPU,
-			MemoryAvg: summary.AvgMemory,
-			MemoryMax: summary.MaxMemory,
-			PodsCount: int(summary.PodCount),
-		},
+	if err := rows.Err(); err != nil {
+		respondAppError(w, err)
+		return
 	}
-
 	respondJSON(w, response, http.StatusOK)
 }
+
+func highestOf(current *float64, value float64) *float64 {
+	if current != nil && *current >= value {
+		return current
+	}
+	return &value
+}
+
+// healthHistory is the number of checks sent to the dashboard.
+const healthHistory = 60
 
 // GetAppHealth returns health check information for a specific app
 func (h *AppsHandler) GetAppHealth(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	appName := vars["name"]
-
-	// Get health summary
-	summary, err := h.db.GetHealthSummary(appName, 24*time.Hour)
+	name := mux.Vars(r)["name"]
+	if _, err := appID(h.db, name); err != nil {
+		respondAppError(w, err)
+		return
+	}
+	summary, err := h.db.GetHealthSummary(name, 24*time.Hour)
 	if err != nil {
-		respondError(w, "Failed to fetch health data", http.StatusInternalServerError)
+		respondAppError(w, err)
+		return
+	}
+	history, err := h.db.GetHealthCheckHistory(name, 24*time.Hour) // the last check comes first
+	if err != nil {
+		respondAppError(w, err)
 		return
 	}
 
-	// Get history
-	history, _ := h.db.GetHealthCheckHistory(appName, 24*time.Hour)
-	var historyPoints []models.HealthCheckPoint
-	lastCode := 0
-	for _, hc := range history {
-		statusCode := 0
-		responseTime := 0
-		if hc.StatusCode != nil {
-			statusCode = *hc.StatusCode
+	response := models.HealthResponse{AppName: name, Status: "unknown", History: []models.HealthCheckPoint{}}
+	if len(history) > 0 {
+		response.Status = history[0].Status
+		response.LastCheck = &history[0].CheckedAt
+		response.ResponseTime = int(summary.AvgResponseTime)
+		response.UptimePercent = &summary.HealthPercentage
+		if history[0].StatusCode != nil {
+			response.StatusCode = *history[0].StatusCode
 		}
-		if hc.ResponseTime != nil {
-			responseTime = *hc.ResponseTime
-		}
-
-		if len(historyPoints) == 0 { // the last check comes first
-			lastCode = statusCode
-		}
-		historyPoints = append(historyPoints, models.HealthCheckPoint{
-			Timestamp:    hc.CheckedAt,
-			Status:       hc.Status,
-			StatusCode:   statusCode,
-			ResponseTime: responseTime,
-		})
 	}
-
-	response := models.HealthResponse{
-		AppName:       appName,
-		Status:        summary.LastCheckStatus,
-		StatusCode:    lastCode,
-		LastCheck:     summary.LastCheckTime,
-		ResponseTime:  int(summary.AvgResponseTime),
-		UptimePercent: summary.HealthPercentage,
-		History:       historyPoints,
+	for i, check := range history {
+		if i == healthHistory {
+			break
+		}
+		point := models.HealthCheckPoint{Timestamp: check.CheckedAt, Status: check.Status, Error: check.ErrorMessage}
+		if check.StatusCode != nil {
+			point.StatusCode = *check.StatusCode
+		}
+		if check.ResponseTime != nil {
+			point.ResponseTime = *check.ResponseTime
+		}
+		response.History = append(response.History, point)
 	}
-
 	respondJSON(w, response, http.StatusOK)
 }
 
-// Helper functions (use functions from utils.go)
-func formatCPU(value float64) string {
-	return formatCPUValue(value)
-}
-
-func formatMemory(value float64) string {
-	return formatMemoryValue(value)
-}
-
-func formatPercentage(value float64) string {
-	return formatPercentageValue(value)
+func respondAppError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errUnknownApp) {
+		respondError(w, "App not found", http.StatusNotFound)
+		return
+	}
+	log.Printf("Failed to read the database: %v", err)
+	respondError(w, "Failed to read the Shipyard database, see the log of the API", http.StatusInternalServerError)
 }

@@ -22,51 +22,10 @@ func NewMonitoringHandler(db *database.DB) *MonitoringHandler {
 
 // GetSummary returns overall monitoring dashboard data
 func (h *MonitoringHandler) GetSummary(w http.ResponseWriter, r *http.Request) {
-	// Get all apps
-	conn := h.db.GetConnection()
-	rows, err := conn.Query(`
-		SELECT DISTINCT a.name
-		FROM apps a
-		ORDER BY a.name
-	`)
+	apps, err := listApps(h.db)
 	if err != nil {
 		respondError(w, "Failed to fetch monitoring data", http.StatusInternalServerError)
 		return
-	}
-	defer rows.Close()
-
-	var apps []models.AppSummary
-	totalPods := 0
-
-	for rows.Next() {
-		var appName string
-		if err := rows.Scan(&appName); err != nil {
-			continue
-		}
-
-		// Get metrics
-		metrics, err := h.db.GetMetricsSummaryForApp(appName, 5*time.Minute)
-		if err != nil {
-			continue
-		}
-
-		// Get health
-		healthSummary, _ := h.db.GetHealthSummary(appName, 24*time.Hour)
-		healthStatus := "unknown"
-		if healthSummary != nil {
-			healthStatus = healthSummary.LastCheckStatus
-		}
-
-		apps = append(apps, models.AppSummary{
-			Name:         appName,
-			Status:       podStatus(metrics.PodCount),
-			HealthStatus: healthStatus,
-			CPUUsage:     metrics.AvgCPU,
-			MemoryUsage:  metrics.AvgMemory,
-			Replicas:     int(metrics.PodCount),
-		})
-
-		totalPods += int(metrics.PodCount)
 	}
 
 	recentAlerts, err := activeAlerts(h.db)
@@ -80,47 +39,47 @@ func (h *MonitoringHandler) GetSummary(w http.ResponseWriter, r *http.Request) {
 	}
 
 	deploymentsToday := 0
-	err = conn.QueryRow("SELECT COUNT(*) FROM deployments WHERE substr(deployed_at, 1, 10) = date('now')").Scan(&deploymentsToday)
+	err = h.db.GetConnection().QueryRow("SELECT COUNT(*) FROM deployments WHERE substr(deployed_at, 1, 10) = date('now')").Scan(&deploymentsToday)
 	if err != nil {
 		respondError(w, "Failed to count deployments", http.StatusInternalServerError)
 		return
 	}
 
-	// Calculate cluster-wide resource usage
-	var totalCPU, totalMemory float64
-	var cpuCount, memoryCount int
-	for _, app := range apps {
-		if app.CPUUsage > 0 {
-			totalCPU += app.CPUUsage
-			cpuCount++
-		}
-		if app.MemoryUsage > 0 {
-			totalMemory += app.MemoryUsage
-			memoryCount++
-		}
-	}
-
-	clusterCPUUsage := 0.0
-	clusterMemoryUsage := 0.0
-	if cpuCount > 0 {
-		clusterCPUUsage = totalCPU / float64(cpuCount)
-	}
-	if memoryCount > 0 {
-		clusterMemoryUsage = totalMemory / float64(memoryCount)
+	deployments, err := listDeployments(h.db, "", 6)
+	if err != nil {
+		respondError(w, "Failed to fetch deployments", http.StatusInternalServerError)
+		return
 	}
 
 	response := models.MonitoringSummary{
-		TotalApps:          len(apps),
-		RunningPods:        totalPods,
-		ActiveAlerts:       alertCount,
-		DeploymentsToday:   deploymentsToday,
-		ClusterCPUUsage:    clusterCPUUsage,
-		ClusterMemoryUsage: clusterMemoryUsage,
-		Apps:               apps,
-		RecentAlerts:       recentAlerts,
+		TotalApps:         len(apps),
+		ActiveAlerts:      alertCount,
+		DeploymentsToday:  deploymentsToday,
+		RecentDeployments: deployments,
+		Apps:              apps,
+		RecentAlerts:      recentAlerts,
+	}
+	for _, app := range apps {
+		if app.Replicas != nil {
+			response.RunningPods += int(*app.Replicas)
+		}
+		response.CPUMillicores = add(response.CPUMillicores, app.CPUMillicores)
+		response.MemoryBytes = add(response.MemoryBytes, app.MemoryBytes)
 	}
 
 	respondJSON(w, response, http.StatusOK)
+}
+
+// add ignores missing values, and stays nil when all are missing.
+func add(total, value *float64) *float64 {
+	if total == nil || value == nil {
+		if total == nil {
+			return value
+		}
+		return total
+	}
+	sum := *total + *value
+	return &sum
 }
 
 // StreamMetrics streams real-time metrics using Server-Sent Events
@@ -163,45 +122,10 @@ func (h *MonitoringHandler) StreamMetrics(w http.ResponseWriter, r *http.Request
 			// Client disconnected
 			return
 		case <-ticker.C:
-			// Get latest metrics summary
-			conn := h.db.GetConnection()
-			rows, err := conn.Query(`
-				SELECT DISTINCT a.name
-				FROM apps a
-				ORDER BY a.name
-			`)
+			apps, err := listApps(h.db)
 			if err != nil {
 				continue
 			}
-
-			var apps []models.AppSummary
-			for rows.Next() {
-				var appName string
-				if err := rows.Scan(&appName); err != nil {
-					continue
-				}
-
-				metrics, err := h.db.GetMetricsSummaryForApp(appName, 1*time.Minute)
-				if err != nil {
-					continue
-				}
-
-				healthSummary, _ := h.db.GetHealthSummary(appName, 1*time.Hour)
-				healthStatus := "unknown"
-				if healthSummary != nil {
-					healthStatus = healthSummary.LastCheckStatus
-				}
-
-				apps = append(apps, models.AppSummary{
-					Name:         appName,
-					Status:       podStatus(metrics.PodCount),
-					HealthStatus: healthStatus,
-					CPUUsage:     metrics.AvgCPU,
-					MemoryUsage:  metrics.AvgMemory,
-					Replicas:     int(metrics.PodCount),
-				})
-			}
-			rows.Close()
 
 			// Send SSE event
 			data, _ := json.Marshal(apps)

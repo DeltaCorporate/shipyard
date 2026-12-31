@@ -1,15 +1,6 @@
 # Shipyard Web Dashboard
 
-Modern web interface for managing Kubernetes applications deployed via Shipyard PaaS.
-
-## Features
-
-- 📊 **Real-time Dashboard** - Live metrics and application status
-- 🚀 **Application Management** - View and monitor applications
-- 🔄 **Live Data** - Refreshed every 5 seconds
-- 🔔 **Alerts** - Active alerts management and notifications
-- 📱 **Responsive Design** - Works on desktop and mobile
-- 🎨 **Modern UI** - Built with Next.js, Tailwind CSS, and shadcn/ui
+Shows what Shipyard runs on your server: the state of each application, its usage, its alerts and its deployments. It also helps to write a `paas.yaml`.
 
 ## Prerequisites
 
@@ -40,62 +31,27 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000) in your browser.
 
+The metrics are collected while `shipyard monitor` runs. Without it, the dashboard says that it has no recent data.
+
 ## Pages
 
-### Dashboard (`/`)
-- Overview of all applications
-- Real-time statistics
-- Recent applications and alerts
-- Quick action buttons
+| Page | Content |
+|------|---------|
+| `/` | Totals, the quay (one container per pod), recent deployments and alerts |
+| `/apps` | All applications, with a search |
+| `/apps/<name>` | Usage over 1 hour, 24 hours or 7 days, health checks, deployments and configuration |
+| `/monitoring` | Total usage, alerts to acknowledge or resolve, the applications that use the most |
+| `/deploy` | Open, paste or generate a `paas.yaml`, then download it. The dashboard does not deploy by itself |
+| `/generator` | A form that writes a `paas.yaml` |
 
-### Applications (`/apps`)
-- List all deployed applications
-- Search and filter
-- Status monitoring
-- Navigate to details
+## Code
 
-### Application Details (`/apps/[name]`)
-- Detailed application information
-- Real-time metrics (CPU, memory, pods)
-- Health check status
-- Configuration details
-- Environment variables and domains
-
-### Monitoring (`/monitoring`)
-- Real-time monitoring dashboard
-- New data every 5 seconds
-- Cluster resource usage
-- Active alerts management
-- All applications status
-
-### Deploy (`/deploy`)
-- Upload, paste or generate a paas.yaml
-- Example configurations
-- Download it and deploy with `shipyard deploy`: the dashboard does not deploy by itself
-
-## Project Structure
-
-```
-webapp/
-├── app/
-│   ├── page.tsx              # Dashboard home
-│   ├── layout.tsx            # Root layout
-│   ├── apps/
-│   │   ├── page.tsx          # Applications list
-│   │   └── [name]/
-│   │       └── page.tsx      # Application details
-│   ├── monitoring/
-│   │   └── page.tsx          # Monitoring dashboard
-│   └── deploy/
-│       └── page.tsx          # Deploy interface
-├── components/
-│   └── ui/                   # UI components (shadcn/ui)
-├── lib/
-│   ├── api.ts               # API client
-│   ├── types.ts             # TypeScript types
-│   └── utils.ts             # Utility functions
-└── public/                   # Static assets
-```
+- `components/Shell.tsx`: the navigation around every page
+- `components/common.tsx`: page header, panels, figures, statuses and notices
+- `components/ui/`: buttons, fields, table and dialog from [shadcn/ui](https://ui.shadcn.com/)
+- `lib/use-live.ts`: loads data, then again every 5 seconds
+- `lib/paas.ts`: writes and checks `paas.yaml`
+- `app/globals.css`: the colours of both themes. Blue and orange come from the logo, and orange only marks what needs attention
 
 ## API Integration
 
@@ -148,25 +104,17 @@ npm run start
 
 ## Features in Detail
 
-### Real-time Updates
+### Updates
 
-The monitoring page asks the API for new data every 5 seconds. The "Live" button stops it.
+The pages ask the API for new data every 5 seconds while their tab is visible. The monitoring page has a button to pause.
 
 ### API token
 
 When the API requires a token, the dashboard asks for it and keeps it until the tab is closed. Never put it in a `NEXT_PUBLIC_` variable: every visitor could read it.
 
-### Responsive Design
+### Dark theme
 
-All pages are fully responsive and work on:
-- Desktop (1920px+)
-- Laptop (1280px+)
-- Tablet (768px+)
-- Mobile (375px+)
-
-### Dark Mode
-
-The UI supports dark mode through Tailwind CSS classes.
+The dashboard follows the theme of the system. The button at the bottom of the navigation changes it, and the browser remembers it.
 
 ## Deployment
 
