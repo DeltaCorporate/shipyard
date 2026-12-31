@@ -19,7 +19,7 @@ Deploy your apps once to get the redirect to HTTPS. From v0.1.0, their pods do n
 
 ### Security
 
-- The CLI and the API are built with Go 1.27 and current versions of their dependencies: the scanner of the Go project finds no known vulnerability in them any more, against 42 in the CLI before. On a Mac, they need macOS 13 or later
+- The CLI and the API are built with Go 1.27 and current versions of their dependencies: the scanner of the Go project finds no known vulnerability in them any more. On a Mac, they need macOS 13 or later
 
 ## v0.1.0
 
