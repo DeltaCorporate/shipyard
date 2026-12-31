@@ -50,6 +50,8 @@ curl -sSL https://github.com/DeltaCorporate/shipyard/releases/latest/download/in
 $env:INSTALL_K3S="false"; Invoke-WebRequest -Uri "https://github.com/DeltaCorporate/shipyard/releases/latest/download/install.ps1" -OutFile "install.ps1"; .\install.ps1
 ```
 
+The installer checks the CLI against the `checksums.txt` of the release. With k3s, it asks for an email for your Let's Encrypt account. Set `SSL_EMAIL` before `bash` to skip the question, or leave it empty.
+
 ### Package Managers
 
 Support for package managers will be added once the project gains more adoption:
@@ -80,10 +82,10 @@ Download the appropriate binary for your platform from [GitHub Releases](https:/
 **macOS:**
 ```bash
 # MacBook Intel
-curl -L https://github.com/DeltaCorporate/shipyard/releases/latest/download/shipyard-darwin-amd64 -o shipyard
+curl -fL https://github.com/DeltaCorporate/shipyard/releases/latest/download/shipyard-darwin-amd64 -o shipyard
 
 # MacBook Apple Silicon (M1/M2/M3)
-curl -L https://github.com/DeltaCorporate/shipyard/releases/latest/download/shipyard-darwin-arm64 -o shipyard
+curl -fL https://github.com/DeltaCorporate/shipyard/releases/latest/download/shipyard-darwin-arm64 -o shipyard
 
 # Make executable and install
 chmod +x shipyard
@@ -93,10 +95,10 @@ sudo mv shipyard /usr/local/bin/
 **Linux:**
 ```bash
 # AMD64 (most common)
-curl -L https://github.com/DeltaCorporate/shipyard/releases/latest/download/shipyard-linux-amd64 -o shipyard
+curl -fL https://github.com/DeltaCorporate/shipyard/releases/latest/download/shipyard-linux-amd64 -o shipyard
 
 # ARM64 (Raspberry Pi, ARM servers)
-curl -L https://github.com/DeltaCorporate/shipyard/releases/latest/download/shipyard-linux-arm64 -o shipyard
+curl -fL https://github.com/DeltaCorporate/shipyard/releases/latest/download/shipyard-linux-arm64 -o shipyard
 
 # Make executable and install
 chmod +x shipyard

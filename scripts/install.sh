@@ -3,9 +3,13 @@ set -e
 
 # Shipyard CLI Installer with k3s
 # Usage: curl -sSL https://github.com/DeltaCorporate/shipyard/releases/latest/download/install.sh | bash
-# Without k3s: curl -sSL <same address> | INSTALL_K3S=false bash
+# Options, to put before bash: curl -sSL <same address> | INSTALL_K3S=false bash
+#   INSTALL_K3S=false             only install the CLI
+#   SSL_EMAIL=me@example.com      email for Let's Encrypt, instead of the question
+#   SHIPYARD_RELEASE_URL=<url>    another place to download the release from
 
 REPO="DeltaCorporate/shipyard"
+RELEASE_URL="${SHIPYARD_RELEASE_URL:-https://github.com/${REPO}/releases/latest/download}"
 INSTALL_DIR="/usr/local/bin"
 BINARY_NAME="shipyard"
 # Someone who already has a cluster gets k3s only by asking for it
@@ -22,6 +26,32 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
+fail() {
+  echo -e "${RED}❌ $1${NC}" >&2
+  exit 1
+}
+
+# fetch <url> <file>
+fetch() {
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL -o "$2" "$1"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -qO "$2" "$1"
+  else
+    fail "Neither curl nor wget found. Please install one of them."
+  fi || fail "Failed to download $1"
+}
+
+sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1"
+  else
+    shasum -a 256 "$1"
+  fi | cut -d ' ' -f 1
+}
+
+# Everything is in a function: bash runs nothing if the download of this script stops halfway
+main() {
 echo -e "${BLUE}🚀 Installing Shipyard CLI...${NC}"
 
 # Detect OS and architecture
@@ -31,7 +61,6 @@ ARCH=$(uname -m)
 case $ARCH in
   x86_64) ARCH="amd64" ;;
   arm64|aarch64) ARCH="arm64" ;;
-  armv7l) ARCH="arm" ;;
   *) echo -e "${RED}❌ Unsupported architecture: $ARCH${NC}"; exit 1 ;;
 esac
 
@@ -41,41 +70,30 @@ case $OS in
   *) echo -e "${RED}❌ Unsupported OS: $OS${NC}"; exit 1 ;;
 esac
 
-BINARY_URL="https://github.com/${REPO}/releases/latest/download/shipyard-${PLATFORM}-${ARCH}"
+ASSET="shipyard-${PLATFORM}-${ARCH}"
 
 echo -e "${YELLOW}📋 Detected platform: ${PLATFORM}-${ARCH}${NC}"
-echo -e "${YELLOW}📦 Downloading from: ${BINARY_URL}${NC}"
+echo -e "${YELLOW}📦 Downloading from: ${RELEASE_URL}/${ASSET}${NC}"
 
-# Create temp directory
 TMP_DIR=$(mktemp -d)
-trap 'rm -rf $TMP_DIR' EXIT
+trap 'rm -rf "$TMP_DIR"' EXIT
 
-# Download binary
-if command -v curl >/dev/null 2>&1; then
-  curl -fsSL -o "$TMP_DIR/$BINARY_NAME" "$BINARY_URL"
-elif command -v wget >/dev/null 2>&1; then
-  wget -qO "$TMP_DIR/$BINARY_NAME" "$BINARY_URL"
-else
-  echo -e "${RED}❌ Neither curl nor wget found. Please install one of them.${NC}"
-  exit 1
-fi
+fetch "$RELEASE_URL/$ASSET" "$TMP_DIR/$BINARY_NAME"
+fetch "$RELEASE_URL/checksums.txt" "$TMP_DIR/checksums.txt"
+EXPECTED=$(awk -v asset="$ASSET" '$2 == asset || $2 == "*" asset { print $1 }' "$TMP_DIR/checksums.txt")
+[ -n "$EXPECTED" ] || fail "The release has no checksum for $ASSET, nothing was installed"
+[ "$(sha256 "$TMP_DIR/$BINARY_NAME")" = "$EXPECTED" ] ||
+  fail "The checksum of $ASSET is wrong: the download is damaged, nothing was installed"
 
-# Check if download was successful
-if [ ! -f "$TMP_DIR/$BINARY_NAME" ]; then
-  echo -e "${RED}❌ Failed to download Shipyard CLI${NC}"
-  exit 1
-fi
+as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
 
-# Make binary executable
-chmod +x "$TMP_DIR/$BINARY_NAME"
-
-# Install binary
-if [ -w "$INSTALL_DIR" ]; then
-  mv "$TMP_DIR/$BINARY_NAME" "$INSTALL_DIR/$BINARY_NAME"
-else
+SUDO=""
+if [ ! -w "$INSTALL_DIR" ] && [ "$(id -u)" != 0 ]; then
   echo -e "${YELLOW}🔑 Installing to $INSTALL_DIR (requires sudo)${NC}"
-  sudo mv "$TMP_DIR/$BINARY_NAME" "$INSTALL_DIR/$BINARY_NAME"
+  SUDO=sudo
 fi
+$SUDO mkdir -p "$INSTALL_DIR"
+$SUDO install -m 755 "$TMP_DIR/$BINARY_NAME" "$INSTALL_DIR/$BINARY_NAME"
 
 echo -e "${GREEN}✅ Shipyard CLI installed successfully!${NC}"
 
@@ -83,18 +101,24 @@ echo -e "${GREEN}✅ Shipyard CLI installed successfully!${NC}"
 if [ "$INSTALL_K3S" = "true" ]; then
   echo -e "${BLUE}🐳 Installing k3s...${NC}"
   
+  # This file holds "yes" while the setup of k3s is not finished: running the script again continues it
+  UNFINISHED=/etc/rancher/k3s/shipyard-setup-unfinished
+
   # Check if k3s is already installed
-  if command -v k3s >/dev/null 2>&1; then
+  if command -v k3s >/dev/null 2>&1 && [ "$(cat "$UNFINISHED" 2>/dev/null)" != yes ]; then
     echo -e "${YELLOW}⚠️  k3s is already installed: $(k3s --version | head -1)${NC}"
   else
     # Install k3s
     if [ "$OS" = "linux" ]; then
       echo -e "${YELLOW}📦 Downloading k3s installer...${NC}"
-      curl -sfL https://get.k3s.io | sh -
+      fetch https://get.k3s.io "$TMP_DIR/k3s.sh"
+      as_root mkdir -p "$(dirname "$UNFINISHED")"
+      echo yes | as_root tee "$UNFINISHED" >/dev/null
+      sh "$TMP_DIR/k3s.sh"
       
       # Wait for k3s to be ready
       echo -e "${YELLOW}⏳ Waiting for k3s to be ready...${NC}"
-      sudo k3s kubectl wait --for=condition=ready node --all --timeout=60s 2>/dev/null || true
+      as_root k3s kubectl wait --for=condition=ready node --all --timeout=60s 2>/dev/null || true
       
       # Set up kubeconfig for current user
       mkdir -p ~/.kube
@@ -103,11 +127,12 @@ if [ "$INSTALL_K3S" = "true" ]; then
         cp -p ~/.kube/config "$BACKUP"
         echo -e "${YELLOW}📝 Kept your previous kubeconfig in $BACKUP${NC}"
       fi
-      sudo cp /etc/rancher/k3s/k3s.yaml ~/.kube/config
-      sudo chown $(id -u):$(id -g) ~/.kube/config
-      
-      # Also fix permissions on the original file
-      sudo chmod 644 /etc/rancher/k3s/k3s.yaml
+      # A copy that only this user can read: it gives every right on the cluster. The original
+      # stays readable by root only.
+      touch ~/.kube/config
+      chmod 600 ~/.kube/config
+      # shellcheck disable=SC2024 # the copy belongs to this user
+      as_root cat /etc/rancher/k3s/k3s.yaml > ~/.kube/config
       
       # Set KUBECONFIG environment variable permanently
       export KUBECONFIG=~/.kube/config
@@ -151,48 +176,14 @@ if [ "$INSTALL_K3S" = "true" ]; then
       kubectl wait --for=condition=ready pod -l app=cainjector -n cert-manager --timeout=300s 2>/dev/null || true
       kubectl wait --for=condition=ready pod -l app=webhook -n cert-manager --timeout=300s 2>/dev/null || true
       
-      # Wait a bit more for webhook to be fully available
-      echo -e "${YELLOW}⏳ Waiting for cert-manager webhook to be available...${NC}"
-      sleep 30
-      
-      # Create Let's Encrypt ClusterIssuer
-      echo -e "${BLUE}📄 Creating Let's Encrypt ClusterIssuer...${NC}"
-      echo -e "${YELLOW}📧 Please provide an email for Let's Encrypt certificates:${NC}"
-      
-      # Force stdin from terminal even when piped (curl | bash)
-      if [ -t 0 ]; then
-        # Normal interactive mode
-        read -p "Email: " SSL_EMAIL
-      else
-        # Piped mode - try to read from terminal directly
-        if [ -c /dev/tty ]; then
-          echo -e "${YELLOW}📧 Enter your email for Let's Encrypt certificates:${NC}"
-          read -p "Email: " SSL_EMAIL < /dev/tty
-        else
-          echo -e "${RED}❌ Cannot access terminal for input${NC}"
-          echo -e "${YELLOW}📝 Please run the following command to configure Let's Encrypt:${NC}"
-          echo ""
-          echo "kubectl apply -f - <<EOF"
-          echo "apiVersion: cert-manager.io/v1"
-          echo "kind: ClusterIssuer"
-          echo "metadata:"
-          echo "  name: letsencrypt-prod"
-          echo "spec:"
-          echo "  acme:"
-          echo "    server: https://acme-v02.api.letsencrypt.org/directory"
-          echo "    email: YOUR_EMAIL@example.com  # Replace with your email"
-          echo "    privateKeySecretRef:"
-          echo "      name: letsencrypt-prod"
-          echo "    solvers:"
-          echo "    - http01:"
-          echo "        ingress:"
-          echo "          class: traefik"
-          echo "EOF"
-          SSL_EMAIL="REPLACE_WITH_YOUR_EMAIL"
-          echo -e "${YELLOW}⚠️  Creating ClusterIssuer with placeholder email - manual configuration required${NC}"
-        fi
+      # Let's Encrypt accepts accounts without an email
+      if [ -z "$SSL_EMAIL" ] && { : < /dev/tty; } 2>/dev/null; then
+        echo -e "${YELLOW}📧 Email for your Let's Encrypt account (optional, Enter to skip):${NC}"
+        read -r -p "Email: " SSL_EMAIL < /dev/tty || true
       fi
-      cat <<ISSUER_EOF | kubectl apply -f -
+      
+      echo -e "${BLUE}📄 Creating Let's Encrypt ClusterIssuer...${NC}"
+      cat > "$TMP_DIR/issuer.yaml" <<ISSUER_EOF
 apiVersion: cert-manager.io/v1
 kind: ClusterIssuer
 metadata:
@@ -200,7 +191,7 @@ metadata:
 spec:
   acme:
     server: https://acme-v02.api.letsencrypt.org/directory
-    email: ${SSL_EMAIL}
+    email: "${SSL_EMAIL}"
     privateKeySecretRef:
       name: letsencrypt-prod
     solvers:
@@ -208,7 +199,17 @@ spec:
         ingress:
           class: traefik
 ISSUER_EOF
+      # The webhook of cert-manager can refuse it for a while after its pod is ready
+      for attempt in $(seq 1 24); do
+        kubectl apply -f "$TMP_DIR/issuer.yaml" 2>"$TMP_DIR/issuer.log" && break
+        if [ "$attempt" = 24 ]; then
+          cat "$TMP_DIR/issuer.log" >&2
+          fail "cert-manager does not accept the ClusterIssuer: your apps will have no HTTPS certificate. Run this script again to retry"
+        fi
+        sleep 5
+      done
       
+      echo no | as_root tee "$UNFINISHED" >/dev/null
       echo -e "${GREEN}✅ SSL stack (cert-manager + ClusterIssuer) installed successfully!${NC}"
     elif [ "$OS" = "darwin" ]; then
       echo -e "${YELLOW}🍎 On macOS, k3s must run in Docker. Installing k3d instead...${NC}"
@@ -251,3 +252,6 @@ if [ "$KUBECONFIG_ADDED" = "true" ]; then
   echo ""
   echo -e "${BLUE}📝 Or restart your terminal: your shell config has been updated for future sessions (${SHELL_NAME}).${NC}"
 fi
+}
+
+main
