@@ -31,7 +31,7 @@ func TestAlertsFollowTheMetrics(t *testing.T) {
 			now := time.Now()
 			for _, pod := range []float64{1, 0.1} { // the last pod does almost nothing
 				for kind, value := range map[MetricType]float64{MetricTypeCPU: millicores, MetricTypeMemory: megabytes * 1024 * 1024} {
-					if err := c.storeMetric(Metric{AppID: id, Type: kind, Value: value * pod, PodName: "blog", Timestamp: now}); err != nil {
+					if err := storeMetrics(c.db, []Metric{{AppID: id, Type: kind, Value: value * pod, PodName: "blog", Timestamp: now}}); err != nil {
 						t.Fatal(err)
 					}
 				}

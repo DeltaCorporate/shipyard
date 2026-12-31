@@ -11,7 +11,6 @@ import (
 	"github.com/shipyard/cli/pkg/database"
 	"github.com/shipyard/cli/pkg/k8s"
 	"github.com/shipyard/cli/pkg/manifests"
-	corev1 "k8s.io/api/core/v1"
 )
 
 // MemoryThresholdMB is the memory of a pod above which an alert is raised.
@@ -129,57 +128,14 @@ func (c *Collector) collectPodMetrics(app App) error {
 
 	now := time.Now()
 
-	// Store pod count
-	if err := c.storeMetric(Metric{
-		AppID:     app.ID,
-		Type:      MetricTypePods,
-		Value:     float64(len(pods)),
-		Unit:      "count",
-		Timestamp: now,
-	}); err != nil {
-		return fmt.Errorf("failed to store pod count: %w", err)
+	metrics := []Metric{{AppID: app.ID, Type: MetricTypePods, Value: float64(len(pods)), Unit: "count", Timestamp: now}}
+	for _, pod := range podMetrics {
+		usage := pod.Containers[0].Usage
+		metrics = append(metrics,
+			Metric{AppID: app.ID, Type: MetricTypeCPU, Value: float64(usage.Cpu().MilliValue()), Unit: "millicores", PodName: pod.Name, Timestamp: now},
+			Metric{AppID: app.ID, Type: MetricTypeMemory, Value: float64(usage.Memory().Value()), Unit: "bytes", PodName: pod.Name, Timestamp: now})
 	}
-
-	// Count ready pods
-	readyPods := 0
-	for _, pod := range pods {
-		if c.isPodReady(pod) {
-			readyPods++
-		}
-	}
-
-	// Store metrics for each pod
-	for _, podMetric := range podMetrics {
-		podName := podMetric.Name
-
-		// CPU metrics
-		cpuUsage := podMetric.Containers[0].Usage.Cpu().MilliValue()
-		if err := c.storeMetric(Metric{
-			AppID:     app.ID,
-			Type:      MetricTypeCPU,
-			Value:     float64(cpuUsage),
-			Unit:      "millicores",
-			PodName:   podName,
-			Timestamp: now,
-		}); err != nil {
-			continue
-		}
-
-		// Memory metrics
-		memoryUsage := podMetric.Containers[0].Usage.Memory().Value()
-		if err := c.storeMetric(Metric{
-			AppID:     app.ID,
-			Type:      MetricTypeMemory,
-			Value:     float64(memoryUsage),
-			Unit:      "bytes",
-			PodName:   podName,
-			Timestamp: now,
-		}); err != nil {
-			continue
-		}
-	}
-
-	return nil
+	return storeMetrics(c.db, metrics)
 }
 
 // collectDeploymentMetrics collects deployment-level metrics
@@ -195,28 +151,10 @@ func (c *Collector) collectDeploymentMetrics(app App) error {
 
 	now := time.Now()
 
-	// Store replica metrics
-	if err := c.storeMetric(Metric{
-		AppID:     app.ID,
-		Type:      "replicas_desired",
-		Value:     float64(*deployment.Spec.Replicas),
-		Unit:      "count",
-		Timestamp: now,
-	}); err != nil {
-		return err
-	}
-
-	if err := c.storeMetric(Metric{
-		AppID:     app.ID,
-		Type:      "replicas_ready",
-		Value:     float64(deployment.Status.ReadyReplicas),
-		Unit:      "count",
-		Timestamp: now,
-	}); err != nil {
-		return err
-	}
-
-	return nil
+	return storeMetrics(c.db, []Metric{
+		{AppID: app.ID, Type: "replicas_desired", Value: float64(*deployment.Spec.Replicas), Unit: "count", Timestamp: now},
+		{AppID: app.ID, Type: "replicas_ready", Value: float64(deployment.Status.ReadyReplicas), Unit: "count", Timestamp: now},
+	})
 }
 
 // performHealthCheck performs HTTP health checks on application endpoints
@@ -335,15 +273,6 @@ func (c *Collector) checkAlerts(app App) error {
 
 // Helper methods
 
-func (c *Collector) isPodReady(pod corev1.Pod) bool {
-	for _, condition := range pod.Status.Conditions {
-		if condition.Type == corev1.PodReady {
-			return condition.Status == corev1.ConditionTrue
-		}
-	}
-	return false
-}
-
 // getLatestMetric returns the highest value of the last collection, which measures every pod.
 func (c *Collector) getLatestMetric(metrics []Metric, metricType MetricType) *Metric {
 	var highest *Metric
@@ -363,20 +292,24 @@ func (c *Collector) getLatestMetric(metrics []Metric, metricType MetricType) *Me
 
 // Database operations
 
-func (c *Collector) storeMetric(metric Metric) error {
-	query := `
-		INSERT INTO metrics (app_id, metric_type, value, unit, pod_name, timestamp)
-		VALUES (?, ?, ?, ?, ?, ?)`
-
-	_, err := c.db.GetConnection().Exec(query,
-		metric.AppID,
-		string(metric.Type),
-		metric.Value,
-		metric.Unit,
-		metric.PodName,
-		metric.Timestamp.UTC(), // SQLite compares dates as text
-	)
-	return err
+// storeMetrics writes the metrics together, so that nobody reads the total of only some of the pods.
+func storeMetrics(db *database.DB, metrics []Metric) error {
+	tx, err := db.GetConnection().Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, metric := range metrics {
+		if _, err := tx.Exec(`
+			INSERT INTO metrics (app_id, metric_type, value, unit, pod_name, timestamp)
+			VALUES (?, ?, ?, ?, ?, ?)`,
+			metric.AppID, string(metric.Type), metric.Value, metric.Unit, metric.PodName,
+			metric.Timestamp.UTC(), // SQLite compares dates as text
+		); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (c *Collector) storeHealthCheck(hc HealthCheck) error {

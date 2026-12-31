@@ -47,7 +47,7 @@ func (db *DB) GetAlerts(appName string, activeOnly bool) ([]AppAlert, error) {
 			&a.Status, &a.Message, &created, &resolved, &acknowledged); err != nil {
 			return nil, fmt.Errorf("failed to read an alert: %w", err)
 		}
-		if a.CreatedAt, err = parseDate(created); err != nil {
+		if a.CreatedAt, err = ParseDate(created); err != nil {
 			return nil, err
 		}
 		if a.ResolvedAt, err = parseOptionalDate(resolved); err != nil {
@@ -61,9 +61,9 @@ func (db *DB) GetAlerts(appName string, activeOnly bool) ([]AppAlert, error) {
 	return alerts, rows.Err()
 }
 
-// parseDate reads the dates of SQLite, and those that older versions stored in local time, such as
+// ParseDate reads the dates of SQLite, and those that older versions stored in local time, such as
 // "2026-01-15 14:30:00.5 +0530 +0530 m=+0.1": the driver cannot read every time zone back.
-func parseDate(text string) (time.Time, error) {
+func ParseDate(text string) (time.Time, error) {
 	if date, err := time.Parse(time.RFC3339, text); err == nil {
 		return date, nil
 	}
@@ -81,7 +81,7 @@ func parseOptionalDate(text *string) (*time.Time, error) {
 	if text == nil {
 		return nil, nil
 	}
-	date, err := parseDate(*text)
+	date, err := ParseDate(*text)
 	return &date, err
 }
 

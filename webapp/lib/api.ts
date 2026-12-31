@@ -1,16 +1,6 @@
-// API Client for Shipyard Backend
+import type { Alert, App, AppDetails, AppMetrics, HealthCheck, MonitoringSummary, Period } from './types';
 
-import type {
-  App,
-  AppDetails,
-  AppMetrics,
-  HealthCheck,
-  Alert,
-  MonitoringSummary,
-  ApiError,
-} from './types';
-
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080';
+export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080';
 
 const TOKEN_KEY = 'shipyard-api-token';
 export const UNAUTHORIZED_EVENT = 'shipyard:unauthorized';
@@ -25,92 +15,39 @@ function authorization(): Record<string, string> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-class ApiClient {
-  private baseUrl: string;
-
-  constructor(baseUrl: string = API_BASE_URL) {
-    this.baseUrl = baseUrl;
-  }
-
-  private async request<T>(
-    endpoint: string,
-    options: RequestInit = {}
-  ): Promise<T> {
-    const url = `${this.baseUrl}${endpoint}`;
-
-    try {
-      const response = await fetch(url, {
-        ...options,
-        headers: {
-          'Content-Type': 'application/json',
-          ...authorization(),
-          ...options.headers,
-        },
-      });
-
-      if (response.status === 401) {
-        window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
-      }
-      if (!response.ok) {
-        const error: ApiError = await response.json();
-        throw new Error(error.message || 'API request failed');
-      }
-
-      return await response.json();
-    } catch (error) {
-      console.error('API Error:', error);
-      throw error;
-    }
-  }
-
-  // Health Check
-  async healthCheck(): Promise<{ status: string; version: string; service: string }> {
-    return this.request('/api/health');
-  }
-
-  // Applications
-  async getApps(): Promise<App[]> {
-    return this.request('/api/apps');
-  }
-
-  async getApp(name: string): Promise<AppDetails> {
-    return this.request(`/api/apps/${name}`);
-  }
-
-  async getAppMetrics(
-    name: string,
-    period: '1h' | '24h' | '7d' = '24h'
-  ): Promise<AppMetrics[]> {
-    return this.request(`/api/apps/${name}/metrics?period=${period}`);
-  }
-
-  async getAppHealth(name: string): Promise<HealthCheck> {
-    return this.request(`/api/apps/${name}/health`);
-  }
-
-  // Monitoring
-  async getMonitoringSummary(): Promise<MonitoringSummary> {
-    return this.request('/api/monitoring/summary');
-  }
-
-  // Alerts
-  async getAlerts(): Promise<Alert[]> {
-    return this.request('/api/alerts');
-  }
-
-  async resolveAlert(id: string): Promise<void> {
-    await this.request(`/api/alerts/${id}/resolve`, {
-      method: 'POST',
-    });
-  }
-
-  async acknowledgeAlert(id: string): Promise<void> {
-    await this.request(`/api/alerts/${id}/acknowledge`, {
-      method: 'POST',
-    });
+// ApiError has no status when the API did not answer at all.
+export class ApiError extends Error {
+  constructor(message: string, readonly status?: number) {
+    super(message);
   }
 }
 
-// Export singleton instance
-export const api = new ApiClient();
-export default api;
+async function request<T>(path: string, method = 'GET'): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, { method, headers: authorization() });
+  } catch {
+    throw new ApiError(`No answer from the API at ${API_BASE_URL}`);
+  }
+  if (response.status === 401) {
+    window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+  }
+  const body = await response.json().catch(() => null);
+  if (!response.ok || body === null) {
+    throw new ApiError(body?.message || `The API answered with status ${response.status}`, response.status);
+  }
+  return body;
+}
+
+const app = (name: string) => `/api/apps/${encodeURIComponent(name)}`;
+
+export const api = {
+  getApps: () => request<App[]>('/api/apps'),
+  getApp: (name: string) => request<AppDetails>(app(name)),
+  getAppMetrics: (name: string, period: Period) => request<AppMetrics>(`${app(name)}/metrics?period=${period}`),
+  getAppHealth: (name: string) => request<HealthCheck>(`${app(name)}/health`),
+  getMonitoringSummary: () => request<MonitoringSummary>('/api/monitoring/summary'),
+  getAlerts: () => request<Alert[]>('/api/alerts'),
+  resolveAlert: (id: number) => request<unknown>(`/api/alerts/${id}/resolve`, 'POST'),
+  acknowledgeAlert: (id: number) => request<unknown>(`/api/alerts/${id}/acknowledge`, 'POST'),
+};

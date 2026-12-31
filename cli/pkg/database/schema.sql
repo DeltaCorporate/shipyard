@@ -222,6 +222,7 @@ CREATE TABLE IF NOT EXISTS monitoring_config (
 
 -- Indexes for performance
 CREATE INDEX IF NOT EXISTS idx_metrics_app_timestamp ON metrics(app_id, timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_metrics_timestamp ON metrics(timestamp); -- for cleanup_old_metrics, which runs at every insert
 CREATE INDEX IF NOT EXISTS idx_metrics_type_timestamp ON metrics(metric_type, timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_health_checks_app_timestamp ON health_checks(app_id, checked_at DESC);
 CREATE INDEX IF NOT EXISTS idx_alerts_app_status ON alerts(app_id, status);

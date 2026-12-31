@@ -197,7 +197,7 @@ jobs:
         run: |
           docker build -t webapp webapp
           docker run -d --name webapp -p 3000:3000 webapp
-          for page in / /apps /deploy /monitoring; do
+          for page in / /apps /apps/blog /deploy /generator /monitoring; do
             curl -sSf --retry 10 --retry-delay 1 --retry-all-errors -o /dev/null "http://localhost:3000$page"
           done
           style="$(curl -sSf http://localhost:3000/ | grep -o '/_next/static/[^"]*\.css' | head -n 1)"

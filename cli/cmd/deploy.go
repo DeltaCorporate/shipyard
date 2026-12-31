@@ -111,6 +111,7 @@ func runDeploy() error {
 	// 3. Generate manifests for the application with version tracking
 	generator := manifests.NewGeneratorWithVersion(config, deployVersion)
 	if err := generator.KeepRegistrySecrets(client); err != nil {
+		versionManager.UpdateVersionError(deployVersion.Version, err.Error())
 		return err
 	}
 
@@ -118,7 +119,7 @@ func runDeploy() error {
 
 	if err := generator.GenerateAppManifests(); err != nil {
 		// Mark deployment as failed
-		versionManager.UpdateVersionStatus(deployVersion.Version, "failed")
+		versionManager.UpdateVersionError(deployVersion.Version, err.Error())
 		return fmt.Errorf("failed to generate app manifests: %w", err)
 	}
 
@@ -126,7 +127,7 @@ func runDeploy() error {
 	fmt.Println("🌐 Updating ingress configuration...")
 	if err := generator.UpdateIngress(); err != nil {
 		// Mark deployment as failed
-		versionManager.UpdateVersionStatus(deployVersion.Version, "failed")
+		versionManager.UpdateVersionError(deployVersion.Version, err.Error())
 		return fmt.Errorf("failed to update ingress: %w", err)
 	}
 
@@ -135,12 +136,12 @@ func runDeploy() error {
 	fmt.Printf("🔧 Applying manifests for %s...\n", config.App.Name)
 	secrets, err := generator.Secrets()
 	if err != nil {
-		versionManager.UpdateVersionStatus(deployVersion.Version, "failed")
+		versionManager.UpdateVersionError(deployVersion.Version, err.Error())
 		return err
 	}
 	if err := client.ApplyManifests(config.App.Name, config.App.GetDNSName(), config.App.GetNamespace(), secrets); err != nil {
 		// Mark deployment as failed
-		versionManager.UpdateVersionStatus(deployVersion.Version, "failed")
+		versionManager.UpdateVersionError(deployVersion.Version, err.Error())
 
 		return err
 	}

@@ -85,17 +85,21 @@ List all deployed applications.
 ```
 GET /api/apps/{name}
 ```
-Get detailed information about a specific app.
+Get the state of an app, its configuration and its last deployments. Only the names of the environment variables are given, because their values can be sensitive.
 
 ```
 GET /api/apps/{name}/metrics?period=1h|24h|7d
 ```
-Get metrics for an app (CPU, memory, pods).
+Get the CPU, memory and ready pods of an app, all pods together. Each point is an average over 1 minute, 15 minutes or 1 hour depending on the period.
 
 ```
 GET /api/apps/{name}/health
 ```
 Get health check information for an app.
+
+CPU is in millicores (1000 is one core) and memory in bytes. Values are `null` when nothing was collected: metrics come from `shipyard monitor`, and the state of an app counts as unknown after 5 minutes without any.
+
+The status of an app is `running`, `degraded` (some pods are missing), `down`, `stopped` or `unknown`.
 
 ### Monitoring
 
@@ -165,6 +169,7 @@ api/
 ├── main.go                # Entry point
 ├── handlers/
 │   ├── apps.go           # Applications endpoints
+│   ├── state.go          # State of the apps, read from the database
 │   ├── monitoring.go     # Monitoring & SSE
 │   ├── alerts.go         # Alerts management
 │   └── utils.go          # Helper functions

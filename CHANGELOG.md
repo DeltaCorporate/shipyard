@@ -54,12 +54,13 @@ Upgrading from v0.0.57 is tested on a real k3s, with apps that stay online durin
 ### New
 
 - `delete --forget` forgets an app on this machine, without touching the cluster
+- The reason of a failed deployment is kept, and the dashboard shows it
 - `shipyard validate` checks a `paas.yaml` without deploying
 - `--format json` for `alerts` and `events`
-- The dashboard shows your apps, their metrics and alerts, through a new API. It only listens on your machine. To open it to the network, set `SHIPYARD_API_TOKEN` and use `-host`
+- A redesigned dashboard: the pods of each app at a glance, usage over a week, health checks and alerts, in a light or dark theme and on a phone. Its new API only listens on your machine. To open it to the network, set `SHIPYARD_API_TOKEN` and use `-host`
 - The installer no longer installs k3s over a cluster that `~/.kube/config` already knows, unless you set `INSTALL_K3S=true`
 
 ### Known limits
 
 - The history of deploys and the domains stay on the machine that deploys
-- The memory shown by `metrics` and the dashboard has the wrong unit
+- The memory shown by the `metrics` command has the wrong unit. The dashboard is right

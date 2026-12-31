@@ -4,6 +4,7 @@
 package e2e
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	_ "modernc.org/sqlite"
 )
 
 const (
@@ -156,6 +159,18 @@ func TestBrokenVersionFailsTheDeploy(t *testing.T) {
 					t.Errorf("the error does not say %q: %v", want, err)
 				}
 			}
+
+			// The dashboard shows the reason, without the logs of the app
+			db, err := sql.Open("sqlite", filepath.Join(u.home, ".shipyard", "manifests", "shipyard.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			var reason string
+			if err := db.QueryRow("SELECT error_message FROM deployments WHERE status = 'failed'").Scan(&reason); err != nil || reason == "" || strings.Contains(reason, "\n") {
+				t.Errorf("reason of the failure: %q %v", reason, err)
+			}
+			t.Logf("reason kept: %s", reason)
 
 			check(t, expectHosts(name, host))
 			check(t, expectServedBy(host, name))
