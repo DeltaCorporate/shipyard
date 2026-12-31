@@ -85,7 +85,7 @@ export default defineConfig({
     },
 
     socialLinks: [
-      { icon: 'github', link: 'https://github.com/CodeAlchemyFr/shipyard' }
+      { icon: 'github', link: 'https://github.com/DeltaCorporate/shipyard' }
     ],
 
     footer: {
@@ -94,7 +94,7 @@ export default defineConfig({
     },
 
     editLink: {
-      pattern: 'https://github.com/CodeAlchemyFr/shipyard/edit/main/docs/:path'
+      pattern: 'https://github.com/DeltaCorporate/shipyard/edit/main/docs/:path'
     },
 
     search: {

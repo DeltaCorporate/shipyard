@@ -49,6 +49,11 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-go-
 
+      - name: Check the scripts of a release
+        run: |
+          bash -n scripts/install.sh
+          scripts/release-notes.sh "$(grep -m1 '^## v' CHANGELOG.md | cut -c4-)" > /dev/null
+
       - name: Install dependencies
         working-directory: cli
         run: go mod download
@@ -144,6 +149,23 @@ jobs:
           kubectl --kubeconfig "$E2E_KUBECONFIG" get all,ingress --all-namespaces
           kubectl --kubeconfig "$E2E_KUBECONFIG" get events --all-namespaces --sort-by=.lastTimestamp | tail -n 60
 
+  upgrade:
+    name: Upgrade from v0.0.57
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v4
+        with:
+          go-version: '1.21'
+          cache-dependency-path: '**/go.sum'
+
+      - name: Deploy with v0.0.57, then with this version
+        run: make -C tests e2e-upgrade
+
   webapp:
     name: Webapp
     runs-on: ubuntu-latest
@@ -227,7 +249,7 @@ jobs:
   test-summary:
     name: Test Summary
     runs-on: ubuntu-latest
-    needs: [test-cli, test-database, e2e, webapp]
+    needs: [test-cli, test-database, e2e, upgrade, webapp]
     if: always()
     steps:
       - name: Check test results
@@ -235,9 +257,10 @@ jobs:
           echo "CLI tests: ${{ needs.test-cli.result }}"
           echo "Database tests: ${{ needs.test-database.result }}"
           echo "End-to-end tests: ${{ needs.e2e.result }}"
+          echo "Upgrade: ${{ needs.upgrade.result }}"
           echo "Webapp: ${{ needs.webapp.result }}"
 
-          if [ "${{ needs.test-cli.result }}" != "success" ] || [ "${{ needs.test-database.result }}" != "success" ] || [ "${{ needs.e2e.result }}" != "success" ] || [ "${{ needs.webapp.result }}" != "success" ]; then
+          if [ "${{ needs.test-cli.result }}" != "success" ] || [ "${{ needs.test-database.result }}" != "success" ] || [ "${{ needs.e2e.result }}" != "success" ] || [ "${{ needs.upgrade.result }}" != "success" ] || [ "${{ needs.webapp.result }}" != "success" ]; then
             echo "❌ Some tests failed"
             exit 1
           fi
