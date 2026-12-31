@@ -114,3 +114,16 @@ func TestHistoryOrderDoesNotDependOnTheTimeZone(t *testing.T) {
 		t.Errorf("the newest version is not first: %+v", versions)
 	}
 }
+
+func TestSecretsChecksum(t *testing.T) {
+	first := secretsChecksum(map[string]string{"A": "1", "B": "2"})
+	if first == "" || first != secretsChecksum(map[string]string{"B": "2", "A": "1"}) {
+		t.Errorf("the checksum is not stable: %q", first)
+	}
+	if first == secretsChecksum(map[string]string{"A": "1", "B": "3"}) {
+		t.Error("a new value does not restart the app")
+	}
+	if secretsChecksum(nil) != "" {
+		t.Error("an app without secrets has a checksum")
+	}
+}
