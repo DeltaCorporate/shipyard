@@ -1,4 +1,4 @@
-.PHONY: test test-verbose test-coverage test-database test-manifests test-monitoring test-k8s bench clean help
+.PHONY: e2e-up e2e test test-verbose test-coverage test-database test-manifests test-monitoring test-k8s bench clean help
 
 # Default target
 help:
@@ -11,6 +11,8 @@ help:
 	@echo "  make test-manifests   Run manifests tests only"
 	@echo "  make test-monitoring  Run monitoring tests only"
 	@echo "  make test-k8s         Run k8s tests only"
+	@echo "  make e2e-up           Start a throwaway k3s in Docker"
+	@echo "  make e2e              Run end-to-end tests on it (needs kubectl)"
 	@echo "  make bench            Run benchmarks"
 	@echo "  make clean            Clean test artifacts"
 	@echo ""
@@ -53,6 +55,13 @@ test-monitoring:
 test-k8s:
 	@echo "☸️  Running k8s tests..."
 	@go test -v ./cli/pkg/k8s/...
+
+# End-to-end tests on a throwaway k3s cluster (Docker container "shipyard-e2e")
+e2e-up:
+	@./e2e/k3s.sh up
+
+e2e:
+	@vars="$$(./e2e/k3s.sh env)" && eval "$$vars" && go test -tags e2e -count=1 -v -timeout 15m ./e2e
 
 # Run benchmarks
 bench:
