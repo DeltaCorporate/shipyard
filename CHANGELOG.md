@@ -54,6 +54,7 @@ Upgrading from v0.0.57 is tested on a real k3s, with apps that stay online durin
 ### New
 
 - `delete --forget` forgets an app on this machine, without touching the cluster
+- The reason of a failed deployment is kept, and the dashboard shows it
 - `shipyard validate` checks a `paas.yaml` without deploying
 - `--format json` for `alerts` and `events`
 - A redesigned dashboard: the pods of each app at a glance, usage over a week, health checks and alerts, in a light or dark theme and on a phone. Its new API only listens on your machine. To open it to the network, set `SHIPYARD_API_TOKEN` and use `-host`

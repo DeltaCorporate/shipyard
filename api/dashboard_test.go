@@ -112,8 +112,14 @@ func TestAppDetails(t *testing.T) {
 		addMetric(t, db, "cpu", pod, 100, now)
 		addMetric(t, db, "memory", pod, 1<<20, now)
 	}
+	addMetric(t, db, "pods", "", 2, now)
 	addMetric(t, db, "replicas_ready", "", 2, now)
 	addMetric(t, db, "replicas_desired", "", 3, now)
+	// v0.0.57 stored local times: this old collection looks like the newest one
+	east := now.Add(-2 * time.Hour).In(time.FixedZone("", 2*3600))
+	for metric, value := range map[string]float64{"cpu": 7, "pods": 1, "replicas_ready": 9, "replicas_desired": 9} {
+		insert(t, db, "INSERT INTO metrics (app_id, metric_type, value, unit, timestamp) VALUES (1, ?, ?, '', ?)", metric, value, east)
+	}
 
 	var raw map[string]interface{}
 	get("/api/apps/my_blog", 200, &raw)
@@ -142,6 +148,24 @@ func TestAppDetails(t *testing.T) {
 		if get("/api/apps/my_blog", 200, &app); app.Status != step.want {
 			t.Errorf("%v of %v: %s, want %s", step.ready, step.desired, app.Status, step.want)
 		}
+	}
+}
+
+func TestStoppedAppUsesNothing(t *testing.T) {
+	db, get := newDashboard(t)
+	if _, err := db.GetOrCreateApp("123_App"); err != nil {
+		t.Fatal(err)
+	}
+	addDeployment(t, db, "v1", "success", "not json") // must not hide the app
+	addMetric(t, db, "pods", "", 1, time.Now().Add(-time.Minute))
+	addMetric(t, db, "cpu", "a", 500, time.Now().Add(-time.Minute))
+	addMetric(t, db, "pods", "", 0, time.Now())
+	addMetric(t, db, "replicas_ready", "", 0, time.Now())
+	addMetric(t, db, "replicas_desired", "", 0, time.Now())
+	var apps []models.AppSummary
+	get("/api/apps", 200, &apps)
+	if len(apps) != 1 || apps[0].Status != "stopped" || apps[0].CPUMillicores != nil || apps[0].Namespace != "app-123-app" {
+		t.Errorf("apps: %+v", apps)
 	}
 }
 

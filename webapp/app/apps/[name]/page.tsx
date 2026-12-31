@@ -88,7 +88,7 @@ export default function AppPage() {
     const [app, health] = await Promise.all([api.getApp(name), api.getAppHealth(name)])
     return { app, health }
   })
-  const { data: metrics, error: metricsError } = useLive(`${name} ${period}`, () => api.getAppMetrics(name, period))
+  const { data: metrics, error: metricsError } = useLive(`${name} ${period}`, () => api.getAppMetrics(name, period), true, period === '7d' ? 60_000 : undefined)
 
   const back = <Link href="/apps" className="hover:text-foreground">Applications</Link>
   if (error instanceof ApiError && error.status === 404) {
@@ -114,6 +114,7 @@ export default function AppPage() {
         detail={<span className="flex flex-wrap items-center gap-x-4 gap-y-1">{back}<span className="text-foreground"><Status value={app.status} /></span>{app.namespace && <span>Namespace <span className="font-mono">{app.namespace}</span></span>}</span>}
       >
         {app.domains.map((domain) => (
+          domain.startsWith('*') ? <span key={domain} className="px-3 text-sm text-muted-foreground">{domain}</span> :
           <Button key={domain} variant="outline" size="sm" asChild><a href={`https://${domain}`} target="_blank" rel="noreferrer">{domain}</a></Button>
         ))}
       </PageHeader>

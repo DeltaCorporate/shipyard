@@ -24,13 +24,13 @@ func NewMonitoringHandler(db *database.DB) *MonitoringHandler {
 func (h *MonitoringHandler) GetSummary(w http.ResponseWriter, r *http.Request) {
 	apps, err := listApps(h.db)
 	if err != nil {
-		respondError(w, "Failed to fetch monitoring data", http.StatusInternalServerError)
+		respondAppError(w, err)
 		return
 	}
 
 	recentAlerts, err := activeAlerts(h.db)
 	if err != nil {
-		respondError(w, "Failed to fetch alerts", http.StatusInternalServerError)
+		respondAppError(w, err)
 		return
 	}
 	alertCount := len(recentAlerts)
@@ -38,26 +38,26 @@ func (h *MonitoringHandler) GetSummary(w http.ResponseWriter, r *http.Request) {
 		recentAlerts = recentAlerts[:10]
 	}
 
-	deploymentsToday := 0
-	err = h.db.GetConnection().QueryRow("SELECT COUNT(*) FROM deployments WHERE substr(deployed_at, 1, 10) = date('now')").Scan(&deploymentsToday)
+	deploymentsLastDay := 0
+	err = h.db.GetConnection().QueryRow("SELECT COUNT(*) FROM deployments WHERE deployed_at > datetime('now', '-1 day')").Scan(&deploymentsLastDay)
 	if err != nil {
-		respondError(w, "Failed to count deployments", http.StatusInternalServerError)
+		respondAppError(w, err)
 		return
 	}
 
 	deployments, err := listDeployments(h.db, "", 6)
 	if err != nil {
-		respondError(w, "Failed to fetch deployments", http.StatusInternalServerError)
+		respondAppError(w, err)
 		return
 	}
 
 	response := models.MonitoringSummary{
-		TotalApps:         len(apps),
-		ActiveAlerts:      alertCount,
-		DeploymentsToday:  deploymentsToday,
-		RecentDeployments: deployments,
-		Apps:              apps,
-		RecentAlerts:      recentAlerts,
+		TotalApps:          len(apps),
+		ActiveAlerts:       alertCount,
+		DeploymentsLastDay: deploymentsLastDay,
+		RecentDeployments:  deployments,
+		Apps:               apps,
+		RecentAlerts:       recentAlerts,
 	}
 	for _, app := range apps {
 		if app.Replicas != nil {

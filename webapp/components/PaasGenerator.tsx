@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { download, formErrors, initialForm, mergeEnv, parseEnvFile, toYaml, type PaasForm } from '@/lib/paas'
+import { Textarea } from '@/components/ui/textarea'
+import { cleanDomain, download, formErrors, initialForm, isHostname, isVariableName, mergeEnv, parseEnvFile, toYaml, type PaasForm } from '@/lib/paas'
 
 const registries = [
   ['', 'Docker Hub, or a full address'],
@@ -88,12 +89,16 @@ export function PaasGenerator({ onUse }: { onUse?: (yaml: string) => void }) {
           <div className="space-y-5 px-5 pb-5">
             <div className="space-y-2">
               <p className="text-sm font-medium">Domains</p>
-              {form.domains.map((domain, i) => (
-                <div key={i} className="flex gap-2">
-                  <Input aria-label={`Domain ${i + 1}`} placeholder="my-app.example.com" value={domain} onChange={(event) => set({ domains: form.domains.map((old, j) => (j === i ? event.target.value.trim() : old)) })} />
-                  <Button variant="ghost" size="icon" aria-label={`Remove domain ${i + 1}`} onClick={() => set({ domains: form.domains.filter((_, j) => j !== i) })}><X strokeWidth={1.5} /></Button>
-                </div>
-              ))}
+              {form.domains.map((domain, i) => {
+                const change = (value: string) => set({ domains: form.domains.map((old, j) => (j === i ? value : old)) })
+                return (
+                  <div key={i} className="flex gap-2">
+                    <Input aria-label={`Domain ${i + 1}`} aria-invalid={!!domain && !isHostname(domain)} aria-describedby={errors.domains && 'domains-note'} className={domain && !isHostname(domain) ? 'border-negative' : undefined} placeholder="my-app.example.com" value={domain} onChange={(event) => change(event.target.value.trim())} onBlur={() => change(cleanDomain(domain))} />
+                    <Button variant="ghost" size="icon" aria-label={`Remove domain ${i + 1}`} onClick={() => set({ domains: form.domains.filter((_, j) => j !== i) })}><X strokeWidth={1.5} /></Button>
+                  </div>
+                )
+              })}
+              {errors.domains && <p id="domains-note" className="text-xs text-negative-ink">{errors.domains}</p>}
               <Button variant="outline" size="sm" onClick={() => set({ domains: [...form.domains, ''] })}><Plus strokeWidth={1.5} />Add a domain</Button>
             </div>
             <Toggle label="Open a port on the server" detail="Reach the application without a domain, by the address of the server (NodePort)" checked={form.nodePort} onChange={(nodePort) => set({ nodePort })} />
@@ -119,12 +124,15 @@ export function PaasGenerator({ onUse }: { onUse?: (yaml: string) => void }) {
               const change = (changes: Partial<typeof variable>) => set({ env: form.env.map((old, j) => (j === i ? { ...old, ...changes } : old)) })
               return (
                 <div key={i} className="flex gap-2">
-                  <Input aria-label={`Name of variable ${i + 1}`} placeholder="NAME" value={variable.key} onChange={(event) => change({ key: event.target.value.trim() })} className="font-mono" />
-                  <Input aria-label={`Value of variable ${i + 1}`} placeholder="value" value={variable.value} onChange={(event) => change({ value: event.target.value })} className="font-mono" />
+                  <Input aria-label={`Name of variable ${i + 1}`} placeholder="NAME" value={variable.key} onChange={(event) => change({ key: event.target.value.trim() })} aria-invalid={!!variable.key && !isVariableName(variable.key)} aria-describedby={errors.env && 'env-note'} className={`font-mono ${variable.key && !isVariableName(variable.key) ? 'border-negative' : ''}`} />
+                  {variable.value.includes('\n')
+                    ? <Textarea aria-label={`Value of variable ${i + 1}`} value={variable.value} onChange={(event) => change({ value: event.target.value })} className="font-mono" />
+                    : <Input aria-label={`Value of variable ${i + 1}`} placeholder="value" value={variable.value} onChange={(event) => change({ value: event.target.value })} className="font-mono" />}
                   <Button variant="ghost" size="icon" aria-label={`Remove variable ${i + 1}`} onClick={() => set({ env: form.env.filter((_, j) => j !== i) })}><X strokeWidth={1.5} /></Button>
                 </div>
               )
             })}
+            {errors.env && <p id="env-note" className="text-xs text-negative-ink">{errors.env}</p>}
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" size="sm" onClick={() => set({ env: [...form.env, { key: '', value: '' }] })}><Plus strokeWidth={1.5} />Add a variable</Button>
               <Button variant="outline" size="sm" asChild>

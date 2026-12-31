@@ -82,7 +82,7 @@ export interface MonitoringSummary {
   total_apps: number;
   running_pods: number;
   active_alerts: number;
-  deployments_today: number;
+  deployments_last_day: number;
   cpu_millicores: number | null;
   memory_bytes: number | null;
   recent_deployments: Deployment[];

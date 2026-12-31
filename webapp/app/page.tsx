@@ -38,7 +38,7 @@ export default function OverviewPage() {
           { label: 'Applications', value: summary.total_apps, detail: `${running} running` },
           { label: 'Pods ready', value: summary.running_pods, detail: `of ${wanted} wanted` },
           { label: 'Active alerts', value: active.length, detail: `${acknowledged} acknowledged` },
-          { label: 'Deployments today', value: summary.deployments_today, detail: 'from the machine of the API' },
+          { label: 'Deployments in 24 h', value: summary.deployments_last_day, detail: 'from the machine of the API' },
         ]}
       />
       <Panel

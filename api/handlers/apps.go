@@ -110,7 +110,7 @@ func (h *AppsHandler) GetAppMetrics(w http.ResponseWriter, r *http.Request) {
 		SELECT CAST(strftime('%s', substr(timestamp, 1, 19)) AS INTEGER) / ? AS slice, metric_type, AVG(total), MAX(total)
 		FROM (
 			SELECT CAST(timestamp AS TEXT) AS timestamp, metric_type, SUM(value) AS total FROM metrics
-			WHERE app_id = ? AND metric_type IN ('cpu', 'memory', 'replicas_ready') AND timestamp > datetime('now', ?)
+			WHERE app_id = ? AND metric_type IN ('cpu', 'memory', 'replicas_ready') AND timestamp > datetime('now', ?) AND `+inUTC+`
 			GROUP BY timestamp, metric_type)
 		GROUP BY slice, metric_type`, slice, id, fmt.Sprintf("-%d seconds", int(durations[0].Seconds())))
 	if err != nil {

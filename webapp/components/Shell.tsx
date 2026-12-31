@@ -55,7 +55,7 @@ function ThemeButton() {
   )
 }
 
-function Navigation() {
+function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname()
   return (
     <>
@@ -70,6 +70,7 @@ function Navigation() {
                   <li key={href}>
                     <Link
                       href={href}
+                      onClick={onNavigate}
                       aria-current={active ? 'page' : undefined}
                       className={cn(
                         'flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm transition-colors hover:bg-sidebar-accent',
@@ -122,7 +123,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent aria-describedby={undefined} className="flex min-h-96 max-w-[calc(100%-2rem)] flex-col gap-6 sm:max-w-sm">
           <DialogTitle className="px-2.5 text-base font-medium">Menu</DialogTitle>
-          <Navigation />
+          <Navigation onNavigate={() => setOpen(false)} />
         </DialogContent>
       </Dialog>
 

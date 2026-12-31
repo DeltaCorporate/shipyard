@@ -211,14 +211,14 @@ func TestDashboardShowsTheRealState(t *testing.T) {
 		VALUES (1, 'v1', '', '', '', '{}', '', 'success', ?)`, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
-	if got := get("/api/monitoring/summary"); !strings.Contains(got, `"deployments_today":1`) {
+	if got := get("/api/monitoring/summary"); !strings.Contains(got, `"deployments_last_day":1`) {
 		t.Errorf("summary: %s", got)
 	}
 	for _, step := range []struct{ metric, pod, want string }{
 		{"pods", "", `"status":"unknown"`}, {"cpu", "blog-1", `"status":"unknown"`}, {"replicas_ready", "", `"status":"running"`},
 	} {
 		if _, err := db.GetConnection().Exec(`INSERT INTO metrics (app_id, metric_type, value, unit, pod_name, timestamp)
-			VALUES (1, ?, 2, '', ?, datetime('now'))`, step.metric, step.pod); err != nil {
+			VALUES (1, ?, 2, '', ?, ?)`, step.metric, step.pod, time.Now().UTC()); err != nil {
 			t.Fatal(err)
 		}
 		if got := get("/api/apps"); !strings.Contains(got, step.want) {

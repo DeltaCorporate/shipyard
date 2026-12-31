@@ -58,15 +58,18 @@ health:
 `
 
 // YAML reads bare words such as "yes", "null" or "1.0" as other types than text
-const text = (value: string) => (/^([a-z/][\w./:@-]*|\d+(m|[KMG]i?))$/i.test(value) && !/^(true|false|yes|no|on|off|null|y|n)$/i.test(value) && !value.endsWith(':') ? value : JSON.stringify(value))
+const text = (value: string) => (/^([a-z/][\w./:@-]*|\d+(m|[KMG]i|[MG]))$/i.test(value) && !/^(true|false|yes|no|on|off|null|y|n)$/i.test(value) && !value.endsWith(':') ? value : JSON.stringify(value))
+
+// YAML reads 0100 as an octal number, which is 64
+const number = (value: string) => (/^\d+$/.test(value) ? String(Number(value)) : value)
 
 export function toYaml(form: PaasForm) {
   const sections = [
-    ['app:', `  name: ${text(form.name)}`, `  image: ${text(form.image)}`, `  port: ${form.port}`, form.namespace && `  namespace: ${text(form.namespace)}`],
-    ['service:', `  type: ${form.nodePort ? 'NodePort' : 'ClusterIP'}`, form.nodePort && `  externalPort: ${form.externalPort}`],
+    ['app:', `  name: ${text(form.name)}`, `  image: ${text(form.image)}`, `  port: ${number(form.port)}`, form.namespace && `  namespace: ${text(form.namespace)}`],
+    ['service:', `  type: ${form.nodePort ? 'NodePort' : 'ClusterIP'}`, form.nodePort && `  externalPort: ${number(form.externalPort)}`],
     form.cicd && ['cicd:', '  enabled: true'],
     ['resources:', `  cpu: ${text(form.cpu)}`, `  memory: ${text(form.memory)}`],
-    ['scaling:', `  min: ${form.min}`, `  max: ${form.max}`, `  target_cpu: ${form.targetCpu}`],
+    ['scaling:', `  min: ${number(form.min)}`, `  max: ${number(form.max)}`, `  target_cpu: ${number(form.targetCpu)}`],
     ['env:', ...mergeEnv([], form.env).map(({ key, value }) => `  ${text(key)}: ${JSON.stringify(value)}`)],
     ['domains:', ...form.domains.filter(Boolean).map((domain) => `  - ${text(domain)}`)],
     form.health && ['health:', '  liveness:', `    path: ${text(form.liveness)}`, '  readiness:', `    path: ${text(form.readiness)}`],
@@ -86,28 +89,38 @@ export function formErrors(form: PaasForm): Partial<Record<keyof PaasForm, strin
   const dns = 'Lowercase letters, digits and hyphens, starting with a letter'
   if (!isDnsName(form.name)) errors.name = dns
   if (form.namespace && !isDnsName(form.namespace)) errors.namespace = dns
-  if (!form.image || /\s/.test(form.image)) errors.image = 'For example nginx:latest'
+  if (!form.image || /[\s"]/.test(form.image)) errors.image = 'For example nginx:latest'
   if (!isBetween(form.port, 1, 65535)) errors.port = 'Between 1 and 65535'
   if (form.nodePort && !isBetween(form.externalPort, 30000, 32767)) errors.externalPort = 'Between 30000 and 32767'
-  if (!/^\d+(\.\d+)?m?$/.test(form.cpu)) errors.cpu = 'For example 250m or 1'
-  if (!/^\d+(\.\d+)?(Ki|Mi|Gi|K|M|G)?$/.test(form.memory)) errors.memory = 'For example 256Mi or 1Gi'
+  if (!/^\d+(\.\d+)?m?$/.test(form.cpu) || !(parseFloat(form.cpu) > 0)) errors.cpu = 'For example 250m or 1'
+  if (!/^\d+(\.\d+)?(Ki|Mi|Gi|k|M|G)?$/.test(form.memory) || !(parseFloat(form.memory) > 0)) errors.memory = 'For example 256Mi or 1Gi'
   if (!isBetween(form.min, 1, 1000)) errors.min = 'At least 1'
   if (!isBetween(form.max, Math.max(1, Number(form.min) || 1), 1000)) errors.max = 'At least the minimum'
   if (!isBetween(form.targetCpu, 1, 100)) errors.targetCpu = 'Between 1 and 100'
   if (form.health && !form.liveness.startsWith('/')) errors.liveness = 'Starts with /'
   if (form.health && !form.readiness.startsWith('/')) errors.readiness = 'Starts with /'
+  const domains = form.domains.filter(Boolean)
+  if (domains.some((domain) => !isHostname(domain))) errors.domains = 'For example app.example.com, in lowercase and without https://'
+  else if (new Set(domains).size < domains.length) errors.domains = 'The same domain is there twice'
+  if (form.env.some(({ key }) => key && !isVariableName(key))) errors.env = 'Names have letters, digits, hyphens, underscores and dots, and do not start with a digit'
   return errors
 }
 
+export const isHostname = (value: string) =>
+  value.length <= 253 && /^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/.test(value) && !/^[\d.]+$/.test(value)
+export const isVariableName = (value: string) => /^[-._a-zA-Z][-._a-zA-Z0-9]*$/.test(value) && !/^\.\.?$/.test(value)
+
+// cleanDomain accepts an address copied from a browser
+export const cleanDomain = (value: string) => value.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/:].*$/, '')
+
+// parseEnvFile reads quoted values, which can have several lines, and leaves out comments.
 export function parseEnvFile(content: string) {
-  return content.split(/\r?\n/)
-    .map((line) => line.trim().replace(/^export\s+/, ''))
-    .filter((line) => line && !line.startsWith('#') && line.includes('='))
-    .map((line) => {
-      const separator = line.indexOf('=')
-      const value = line.slice(separator + 1).trim()
-      return { key: line.slice(0, separator).trim(), value: /^(["']).*\1$/.test(value) ? value.slice(1, -1) : value }
-    })
+  const line = /^[ \t]*(?:export[ \t]+)?([^\s=#][^=\n]*)=[ \t]*(?:"((?:\\[^]|[^"\\])*)"(?=[ \t]*(?:#.*)?$)|'([^']*)'(?=[ \t]*(?:#.*)?$)|(.*))/gm
+  return [...content.replace(/\r\n?/g, '\n').matchAll(line)].map(([, key, double, single, bare]) => ({
+    key: key.trim(),
+    value: double?.replace(/\\([nrt"\\])/g, (_, c: string) => ({ n: '\n', r: '\r', t: '\t' })[c] ?? c)
+      ?? single ?? bare.replace(/(^|\s)#.*$/, '').trim(),
+  }))
 }
 
 // mergeEnv keeps the last value of each name: YAML refuses the same key twice

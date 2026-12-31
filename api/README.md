@@ -169,6 +169,7 @@ api/
 ├── main.go                # Entry point
 ├── handlers/
 │   ├── apps.go           # Applications endpoints
+│   ├── state.go          # State of the apps, read from the database
 │   ├── monitoring.go     # Monitoring & SSE
 │   ├── alerts.go         # Alerts management
 │   └── utils.go          # Helper functions

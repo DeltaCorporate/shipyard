@@ -239,8 +239,10 @@ func (vm *VersionManager) UpdateVersionStatus(version, status string) error {
 	return nil
 }
 
-// UpdateVersionError updates the error message for a failed deployment
+// UpdateVersionError marks a deployment as failed. It keeps the first line of the reason: the
+// next ones quote the logs of the app, which can be sensitive, and the dashboard shows this.
 func (vm *VersionManager) UpdateVersionError(version, errorMessage string) error {
+	errorMessage = strings.SplitN(errorMessage, "\n", 2)[0]
 	query := `
 		UPDATE deployments 
 		SET status = 'failed', completed_at = ?, error_message = ?

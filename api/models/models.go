@@ -108,15 +108,15 @@ type HealthCheckPoint struct {
 
 // MonitoringSummary represents overall monitoring dashboard data
 type MonitoringSummary struct {
-	TotalApps         int          `json:"total_apps"`
-	RunningPods       int          `json:"running_pods"`
-	ActiveAlerts      int          `json:"active_alerts"`
-	DeploymentsToday  int          `json:"deployments_today"`
-	CPUMillicores     *float64     `json:"cpu_millicores"` // all apps together
-	MemoryBytes       *float64     `json:"memory_bytes"`   // all apps together
-	RecentDeployments []Deployment `json:"recent_deployments"`
-	Apps              []AppSummary `json:"apps"`
-	RecentAlerts      []Alert      `json:"recent_alerts"`
+	TotalApps          int          `json:"total_apps"`
+	RunningPods        int          `json:"running_pods"`
+	ActiveAlerts       int          `json:"active_alerts"`
+	DeploymentsLastDay int          `json:"deployments_last_day"`
+	CPUMillicores      *float64     `json:"cpu_millicores"` // all apps together
+	MemoryBytes        *float64     `json:"memory_bytes"`   // all apps together
+	RecentDeployments  []Deployment `json:"recent_deployments"`
+	Apps               []AppSummary `json:"apps"`
+	RecentAlerts       []Alert      `json:"recent_alerts"`
 }
 
 // Alert represents an alert

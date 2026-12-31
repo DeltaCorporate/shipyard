@@ -57,7 +57,6 @@ The metrics are collected while `shipyard monitor` runs. Without it, the dashboa
 
 The dashboard connects to the Shipyard API for:
 
-- **GET /api/health** - API health check
 - **GET /api/apps** - List applications
 - **GET /api/apps/:name** - Application details
 - **GET /api/apps/:name/metrics** - Application metrics

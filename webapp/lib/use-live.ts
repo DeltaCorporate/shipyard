@@ -4,9 +4,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 const REFRESH_MS = 5000
 
-// useLive loads data, then again every 5 seconds while the tab is visible. `key` names what is
+// useLive loads data, then again every 5 seconds, or `every` milliseconds, while the tab is visible. `key` names what is
 // loaded: when it changes, the answers of the previous one are ignored.
-export function useLive<T>(key: string, load: () => Promise<T>, live = true) {
+export function useLive<T>(key: string, load: () => Promise<T>, live = true, every = REFRESH_MS) {
   const [state, setState] = useState<{ key: string; data?: T; error?: Error }>({ key })
   const loader = useRef(load)
   const currentKey = useRef(key)
@@ -42,9 +42,9 @@ export function useLive<T>(key: string, load: () => Promise<T>, live = true) {
       waiting = true
       await reload()
       waiting = false
-    }, REFRESH_MS)
+    }, every)
     return () => clearInterval(timer)
-  }, [live, reload])
+  }, [live, reload, every])
 
   const current = state.key === key ? state : { key }
   return { data: current.data, error: current.error, reload }

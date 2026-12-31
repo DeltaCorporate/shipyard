@@ -5,15 +5,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
+	"log"
 	"time"
 
 	"github.com/shipyard/api/models"
 	"github.com/shipyard/cli/pkg/database"
+	"github.com/shipyard/cli/pkg/names"
 )
 
 // recent is how old metrics can be to describe the present.
 const recent = 5 * time.Minute
+
+// inUTC leaves out the metrics of v0.0.57, stored in local time: SQLite compares dates as text,
+// so they would pass for newer ones.
+const inUTC = "timestamp LIKE '% +0000 %'"
 
 var errUnknownApp = errors.New("app not found")
 
@@ -102,7 +107,7 @@ func describeApp(db *database.DB, name string) (models.AppSummary, deployedConfi
 	}
 	if err == nil {
 		if err := json.Unmarshal([]byte(configJSON), &config); err != nil {
-			return app, config, fmt.Errorf("deployment of %s: %w", name, err)
+			log.Printf("The configuration of %s is not readable: %v", name, err) // the other apps still show
 		}
 		date, err := database.ParseDate(deployedAt)
 		if err != nil {
@@ -111,8 +116,9 @@ func describeApp(db *database.DB, name string) (models.AppSummary, deployedConfi
 		app.LastDeployed = &date
 		app.Namespace = config.App.Namespace
 		if app.Namespace == "" {
-			app.Namespace = strings.ToLower(strings.ReplaceAll(name, "_", "-"))
+			app.Namespace = name
 		}
+		app.Namespace = names.DNS(app.Namespace)
 	}
 
 	if err := readLatestMetrics(db, id, &app); err != nil {
@@ -129,27 +135,32 @@ func describeApp(db *database.DB, name string) (models.AppSummary, deployedConfi
 // readLatestMetrics adds up the pods of the last collection. Values too old stay empty.
 func readLatestMetrics(db *database.DB, id int64, app *models.AppSummary) error {
 	since := fmt.Sprintf("-%d seconds", int(recent.Seconds()))
-	for metric, target := range map[string]**float64{
-		"cpu": &app.CPUMillicores, "memory": &app.MemoryBytes,
-		"replicas_ready": &app.Replicas, "replicas_desired": &app.DesiredReplicas,
+	for _, latest := range []struct {
+		metric, with string // read at the last collection that has the metric `with`
+		target       **float64
+	}{
+		// Every collection counts the pods, even when none is left to use CPU and memory
+		{"cpu", "pods", &app.CPUMillicores}, {"memory", "pods", &app.MemoryBytes},
+		{"replicas_ready", "replicas_ready", &app.Replicas},
+		{"replicas_desired", "replicas_desired", &app.DesiredReplicas},
 	} {
 		var value sql.NullFloat64
 		err := db.GetConnection().QueryRow(`
 			SELECT SUM(value) FROM metrics WHERE app_id = ? AND metric_type = ? AND timestamp = (
 				SELECT MAX(timestamp) FROM metrics
-				WHERE app_id = ? AND metric_type = ? AND timestamp > datetime('now', ?))`,
-			id, metric, id, metric, since).Scan(&value)
+				WHERE app_id = ? AND metric_type = ? AND timestamp > datetime('now', ?) AND `+inUTC+`)`,
+			id, latest.metric, id, latest.with, since).Scan(&value)
 		if err != nil {
 			return err
 		}
 		if value.Valid {
-			*target = &value.Float64
+			*latest.target = &value.Float64
 		}
 	}
 
 	var collectedAt sql.NullString
 	err := db.GetConnection().QueryRow(
-		"SELECT CAST(MAX(timestamp) AS TEXT) FROM metrics WHERE app_id = ?", id).Scan(&collectedAt)
+		"SELECT CAST(MAX(timestamp) AS TEXT) FROM metrics WHERE app_id = ? AND "+inUTC, id).Scan(&collectedAt)
 	if err != nil || !collectedAt.Valid {
 		return err
 	}

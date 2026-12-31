@@ -92,12 +92,12 @@ func runRollback(targetIdentifier string) error {
 	client, err := k8s.NewClient()
 	if err != nil {
 		// Mark rollback as failed
-		newVersionManager.UpdateVersionStatus(rollbackVersion.Version, "failed")
+		newVersionManager.UpdateVersionError(rollbackVersion.Version, err.Error())
 		return fmt.Errorf("failed to create k8s client: %w", err)
 	}
 	generator := manifests.NewGeneratorWithVersion(config, rollbackVersion)
 	if err := generator.KeepRegistrySecrets(client); err != nil {
-		newVersionManager.UpdateVersionStatus(rollbackVersion.Version, "failed")
+		newVersionManager.UpdateVersionError(rollbackVersion.Version, err.Error())
 		return err
 	}
 
@@ -105,14 +105,14 @@ func runRollback(targetIdentifier string) error {
 
 	if err := generator.GenerateAppManifests(); err != nil {
 		// Mark rollback as failed
-		newVersionManager.UpdateVersionStatus(rollbackVersion.Version, "failed")
+		newVersionManager.UpdateVersionError(rollbackVersion.Version, err.Error())
 		return fmt.Errorf("failed to generate rollback manifests: %w", err)
 	}
 
 	// Update ingress if domains changed
 	if err := generator.UpdateIngress(); err != nil {
 		// Mark rollback as failed
-		newVersionManager.UpdateVersionStatus(rollbackVersion.Version, "failed")
+		newVersionManager.UpdateVersionError(rollbackVersion.Version, err.Error())
 		return fmt.Errorf("failed to update ingress: %w", err)
 	}
 
@@ -120,12 +120,12 @@ func runRollback(targetIdentifier string) error {
 	fmt.Println("☸️  Applying rollback to Kubernetes cluster...")
 	secrets, err := generator.Secrets()
 	if err != nil {
-		newVersionManager.UpdateVersionStatus(rollbackVersion.Version, "failed")
+		newVersionManager.UpdateVersionError(rollbackVersion.Version, err.Error())
 		return err
 	}
 	if err := client.ApplyManifests(config.App.Name, config.App.GetDNSName(), config.App.GetNamespace(), secrets); err != nil {
 		// Mark rollback as failed
-		newVersionManager.UpdateVersionStatus(rollbackVersion.Version, "failed")
+		newVersionManager.UpdateVersionError(rollbackVersion.Version, err.Error())
 		return err
 	}
 
