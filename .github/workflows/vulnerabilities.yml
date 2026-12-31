@@ -14,12 +14,16 @@ permissions:
 
 jobs:
   go:
-    name: Go
+    name: ${{ matrix.module }} (${{ matrix.goos }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        module: [ cli, api ]
+        include:
+          - { module: cli, goos: linux }
+          - { module: cli, goos: darwin }
+          - { module: cli, goos: windows }
+          - { module: api, goos: linux }
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -33,4 +37,4 @@ jobs:
       - name: Look for known vulnerabilities
         working-directory: ${{ matrix.module }}
         run: |
-          go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+          go run -exec "env GOOS=${{ matrix.goos }}" golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
