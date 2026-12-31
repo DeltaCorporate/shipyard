@@ -33,6 +33,9 @@ func (c *Client) applyRoutes(appName, name, appDir string) error {
 			return fmt.Errorf("failed to apply %s: %w", ingressFile, err)
 		}
 		fmt.Printf("✅ Applied: %s\n", ingressFile)
+		if err := c.applyRedirect(name, data); err != nil {
+			fmt.Printf("⚠️  Warning: http:// addresses do not redirect to https://: %v\n", err)
+		}
 		return c.cleanRoutes(appName, name)
 	}
 	if !os.IsNotExist(err) {
@@ -161,6 +164,9 @@ func (c *Client) cleanRoutes(appName, name string) error {
 	for _, other := range others.Items {
 		if other.Namespace == c.namespace && other.Name == name {
 			continue
+		}
+		if other.Labels[redirectLabel] != "" {
+			continue // it goes away with the ingress of its app
 		}
 		for _, rule := range other.Spec.Rules {
 			if !hosts[rule.Host] {

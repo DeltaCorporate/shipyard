@@ -412,10 +412,9 @@ func (m *MonitorDisplay) getAppMetrics(client *k8s.Client, name string) (*monito
 	readyPods := 0
 
 	for _, podMetric := range podMetrics {
-		if len(podMetric.Containers) > 0 {
-			totalCPU += podMetric.Containers[0].Usage.Cpu().MilliValue()
-			totalMemory += podMetric.Containers[0].Usage.Memory().Value()
-		}
+		millicores, bytes := k8s.PodUsage(podMetric)
+		totalCPU += millicores
+		totalMemory += bytes
 	}
 
 	for _, pod := range pods {
@@ -424,15 +423,8 @@ func (m *MonitorDisplay) getAppMetrics(client *k8s.Client, name string) (*monito
 		}
 	}
 
-	// Convert CPU from millicores to percentage (simplified)
-	// This is a rough estimation - in production you'd use resource requests/limits
-	cpuPercent := float64(totalCPU) / 10.0 // Rough conversion
-	if cpuPercent > 100 {
-		cpuPercent = 100
-	}
-
 	return &monitoring.AppMetrics{
-		CPUPercent:  cpuPercent,
+		CPUPercent:  cpuPercent(float64(totalCPU)),
 		MemoryBytes: totalMemory,
 		PodCount:    len(pods),
 		PodReady:    readyPods,

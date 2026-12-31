@@ -109,7 +109,7 @@ func runCollect(appName string) error {
 
 		healthSummary, err := db.GetHealthSummary(app.Name, 5*time.Minute)
 		var healthStatus string
-		if err == nil {
+		if err == nil && healthSummary.TotalChecks > 0 {
 			if healthSummary.HealthPercentage >= 99 {
 				healthStatus = "🟢 Healthy"
 			} else if healthSummary.HealthPercentage >= 80 {
@@ -123,8 +123,8 @@ func runCollect(appName string) error {
 
 		fmt.Printf("  %-20s  CPU: %.1f%%  Memory: %.0fMB  Pods: %d  %s\n",
 			app.Name,
-			summary.AvgCPU,
-			summary.AvgMemory,
+			cpuPercent(summary.AvgCPU),
+			megabytes(summary.AvgMemory),
 			summary.PodCount,
 			healthStatus,
 		)

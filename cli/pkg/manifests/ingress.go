@@ -128,10 +128,10 @@ func (g *Generator) ingress(appDomains []domains.Domain) *networkingv1.Ingress {
 		ObjectMeta: g.meta(name),
 	}
 	result.Annotations = map[string]string{
-		// Traefik is the default ingress controller of k3s
-		"traefik.ingress.kubernetes.io/router.entrypoints": "web,websecure",
+		// Traefik is the default ingress controller of k3s. HTTP has its own ingress: see
+		// applyRedirect
+		"traefik.ingress.kubernetes.io/router.entrypoints": "websecure",
 		"traefik.ingress.kubernetes.io/router.tls":         "true",
-		"traefik.ingress.kubernetes.io/redirect-to-https":  "true",
 		"cert-manager.io/cluster-issuer":                   "letsencrypt-prod",
 	}
 

@@ -87,8 +87,8 @@ Le tableau de bord affiche :
 ## Données affichées
 
 ### Métriques d'application
-- **CPU** : Pourcentage d'utilisation moyenne
-- **Mémoire** : Utilisation en MB
+- **CPU** : Pourcentage d'un cœur, tous les pods ensemble
+- **Mémoire** : Utilisation en MB, tous les pods ensemble
 - **Replicas** : Pods prêts/pods désirés
 - **Alertes** : Nombre d'alertes actives
 

@@ -100,21 +100,29 @@ shipyard health --history 1h
 | Code | Signification | Action |
 |------|---------------|--------|
 | 200-299 | Succès | Application saine |
-| 300-399 | Redirection | Vérifier la configuration |
-| 400-499 | Erreur client | Problème de configuration |
+| 300-399 | Redirection | Application saine |
+| 400-499 | Erreur client | Vérifier le `path`. Sans `path`, application saine |
 | 500-599 | Erreur serveur | Application défaillante |
 
 ## Configuration des endpoints
 
 ### Configuration par défaut
-- **Endpoint** : `/health`
+- **Endpoint** : le `path` de `health.readiness` dans `paas.yaml`, sinon celui de `health.liveness`, sinon `/`
 - **Méthode** : `GET`
 - **Timeout** : `5s`
 - **Intervalle** : `30s`
 
 ### Configuration personnalisée
 
-Les endpoints de santé sont configurés dans la base de données :
+Choisissez l'endpoint dans `paas.yaml`, puis redéployez :
+
+```yaml
+health:
+  readiness:
+    path: /api/health
+```
+
+Pour surveiller un autre endpoint que Kubernetes, ou changer le délai, utilisez la base de données :
 
 ```sql
 -- Configuration monitoring pour une app
@@ -175,8 +183,8 @@ shipyard health --watch
 # Vérifier que l'endpoint existe
 curl http://my-app/health
 
-# Configurer le bon endpoint
-shipyard config set my-app health.endpoint /api/v1/health
+# Mettre le bon chemin dans health.readiness.path de paas.yaml, puis
+shipyard deploy
 ```
 
 ### Timeout de connexion
@@ -185,9 +193,6 @@ shipyard config set my-app health.endpoint /api/v1/health
 # Vérifier la connectivité réseau
 kubectl port-forward svc/my-app 8080:80
 curl http://localhost:8080/health
-
-# Augmenter le timeout si nécessaire
-shipyard config set my-app health.timeout 30s
 ```
 
 ### Service indisponible (503)

@@ -5,18 +5,24 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net/http"
 	"time"
 
 	"github.com/shipyard/cli/pkg/database"
 	"github.com/shipyard/cli/pkg/k8s"
 	"github.com/shipyard/cli/pkg/manifests"
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/util/intstr"
 )
 
 // MemoryThresholdMB is the memory of a pod above which an alert is raised.
 const MemoryThresholdMB = 500
 
 const defaultCPUThreshold = 80.0
+
+// defaultHealthPath in the configuration means that nobody chose another one there.
+const defaultHealthPath = "/health"
 
 // CPUThreshold returns the CPU of a pod above which an alert is raised, in percent of one core.
 func CPUThreshold(db *database.DB, appName string) (float64, error) {
@@ -130,10 +136,10 @@ func (c *Collector) collectPodMetrics(app App) error {
 
 	metrics := []Metric{{AppID: app.ID, Type: MetricTypePods, Value: float64(len(pods)), Unit: "count", Timestamp: now}}
 	for _, pod := range podMetrics {
-		usage := pod.Containers[0].Usage
+		millicores, bytes := k8s.PodUsage(pod)
 		metrics = append(metrics,
-			Metric{AppID: app.ID, Type: MetricTypeCPU, Value: float64(usage.Cpu().MilliValue()), Unit: "millicores", PodName: pod.Name, Timestamp: now},
-			Metric{AppID: app.ID, Type: MetricTypeMemory, Value: float64(usage.Memory().Value()), Unit: "bytes", PodName: pod.Name, Timestamp: now})
+			Metric{AppID: app.ID, Type: MetricTypeCPU, Value: float64(millicores), Unit: "millicores", PodName: pod.Name, Timestamp: now},
+			Metric{AppID: app.ID, Type: MetricTypeMemory, Value: float64(bytes), Unit: "bytes", PodName: pod.Name, Timestamp: now})
 	}
 	return storeMetrics(c.db, metrics)
 }
@@ -168,7 +174,6 @@ func (c *Collector) performHealthCheck(app App) error {
 		return nil
 	}
 
-	// Get service endpoint
 	client, name, err := c.LocateApp(app.Name)
 	if err != nil {
 		return err
@@ -177,39 +182,64 @@ func (c *Collector) performHealthCheck(app App) error {
 	if err != nil {
 		return fmt.Errorf("failed to get service: %w", err)
 	}
-
-	// Build health check URL
-	port := service.Spec.Ports[0].Port
-	url := fmt.Sprintf("http://%s:%d%s", service.Spec.ClusterIP, port, config.HealthCheckPath)
-
-	// Perform health check
-	start := time.Now()
-	resp, err := http.Get(url)
-	responseTime := int(time.Since(start).Milliseconds())
-
-	healthCheck := HealthCheck{
-		AppID:        app.ID,
-		Endpoint:     config.HealthCheckPath,
-		Method:       "GET",
-		ResponseTime: responseTime,
-		CheckedAt:    time.Now(),
+	if len(service.Spec.Ports) == 0 {
+		return fmt.Errorf("service %s has no port", name)
+	}
+	deployment, err := client.GetDeployment(name)
+	if err != nil {
+		return fmt.Errorf("failed to get deployment: %w", err)
 	}
 
-	if err != nil {
-		healthCheck.Status = HealthStatusError
-		healthCheck.ErrorMessage = err.Error()
-	} else {
-		defer resp.Body.Close()
-		healthCheck.StatusCode = resp.StatusCode
+	path := config.HealthCheckPath
+	if path == defaultHealthPath {
+		path = probePath(deployment, service.Spec.Ports[0].TargetPort)
+	}
+	check := HealthCheck{AppID: app.ID, Endpoint: path, Method: "GET", CheckedAt: time.Now()}
+	if path == "" {
+		check.Endpoint = "/"
+	}
 
-		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-			healthCheck.Status = HealthStatusHealthy
-		} else {
-			healthCheck.Status = HealthStatusUnhealthy
+	answer, err := client.RequestService(name, service.Spec.Ports[0].Port, check.Endpoint,
+		time.Duration(config.HealthCheckTimeout)*time.Second)
+	if k8serrors.IsForbidden(err) {
+		return fmt.Errorf("you need the right to get services/proxy: %w", err) // says nothing about the app
+	}
+	check.ResponseTime = int(time.Since(check.CheckedAt).Milliseconds())
+	check.StatusCode = answer
+	var timeout interface{ Timeout() bool }
+	switch {
+	case errors.As(err, &timeout) && timeout.Timeout():
+		check.Status, check.ErrorMessage = HealthStatusTimeout, fmt.Sprintf("no answer after %ds", config.HealthCheckTimeout)
+	case err != nil:
+		check.Status, check.ErrorMessage = HealthStatusError, err.Error()
+	case isHealthy(answer, path != ""):
+		check.Status = HealthStatusHealthy
+	default:
+		check.Status = HealthStatusUnhealthy
+	}
+	return c.storeHealthCheck(check)
+}
+
+// isHealthy follows the rule of Kubernetes for a path chosen by the user. Without any, "/" may
+// well not exist: the app only has to answer without a server error.
+func isHealthy(statusCode int, chosen bool) bool {
+	if chosen {
+		return statusCode >= 200 && statusCode < 400
+	}
+	return statusCode < 500
+}
+
+// probePath returns the health path of paas.yaml that Kubernetes requests on the port of the
+// app, or "".
+func probePath(deployment *appsv1.Deployment, port intstr.IntOrString) string {
+	for _, container := range deployment.Spec.Template.Spec.Containers {
+		for _, probe := range []*corev1.Probe{container.ReadinessProbe, container.LivenessProbe} {
+			if probe != nil && probe.HTTPGet != nil && probe.HTTPGet.Path != "" && probe.HTTPGet.Port == port {
+				return probe.HTTPGet.Path
+			}
 		}
 	}
-
-	return c.storeHealthCheck(healthCheck)
+	return ""
 }
 
 // checkAlerts evaluates alert conditions and creates/resolves alerts
@@ -448,7 +478,7 @@ func (c *Collector) getMonitoringConfig(appID int64) (*MonitoringConfig, error) 
 		defaultConfig := &MonitoringConfig{
 			AppID:                 appID,
 			Enabled:               true,
-			HealthCheckPath:       "/health",
+			HealthCheckPath:       defaultHealthPath,
 			HealthCheckInterval:   30,
 			HealthCheckTimeout:    5,
 			MetricsEnabled:        true,

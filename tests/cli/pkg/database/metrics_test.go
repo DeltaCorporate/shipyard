@@ -177,8 +177,13 @@ func TestGetMetricsSummaryForApp(t *testing.T) {
 		{"replicas_ready", 2.0, ""},
 	}
 
+	appID, err := db.GetOrCreateApp(appName)
+	require.NoError(t, err)
+	now := time.Now().UTC() // one collection
 	for _, td := range testData {
-		err := db.SaveMetric(appName, td.metricType, td.value, "unit", td.podName)
+		_, err := db.GetConnection().Exec(
+			"INSERT INTO metrics (app_id, metric_type, value, pod_name, timestamp) VALUES (?, ?, ?, ?, ?)",
+			appID, td.metricType, td.value, td.podName, now)
 		require.NoError(t, err)
 	}
 
@@ -189,10 +194,10 @@ func TestGetMetricsSummaryForApp(t *testing.T) {
 
 	// Verify aggregations
 	assert.Equal(t, appName, summary.AppName)
-	assert.Equal(t, 60.0, summary.AvgCPU)    // (40+60+80)/3
-	assert.Equal(t, 80.0, summary.MaxCPU)    // max
-	assert.Equal(t, 200.0, summary.AvgMemory) // (100+200+300)/3
-	assert.Equal(t, 300.0, summary.MaxMemory) // max
+	assert.Equal(t, 180.0, summary.AvgCPU) // 40+60+80: the pods are added up
+	assert.Equal(t, 180.0, summary.MaxCPU)
+	assert.Equal(t, 600.0, summary.AvgMemory) // 100+200+300
+	assert.Equal(t, 600.0, summary.MaxMemory)
 	assert.Equal(t, int64(2), summary.PodCount) // the last collection
 	assert.Equal(t, int64(8), summary.DataPoints)
 }

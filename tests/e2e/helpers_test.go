@@ -44,7 +44,7 @@ func TestMain(m *testing.M) {
 
 func run(m *testing.M) int {
 	// Never fall back to the developer's own cluster.
-	for _, name := range []string{"E2E_KUBECONFIG", "E2E_HTTPS_PORT"} {
+	for _, name := range []string{"E2E_KUBECONFIG", "E2E_HTTPS_PORT", "E2E_HTTP_PORT"} {
 		if os.Getenv(name) == "" {
 			fmt.Fprintf(os.Stderr, "%s is not set. Run: eval \"$(tests/e2e/k3s.sh up)\"\n", name)
 			return 1
@@ -228,6 +228,26 @@ func getFrom(host, app string) error {
 		return fmt.Errorf("https://%s answered %d instead of app %q: %.200s", host, resp.StatusCode, app, body)
 	}
 	return nil
+}
+
+// expectHTTP checks what http://host/path answers, without following redirects.
+func expectHTTP(host, path string, status int, location string) error {
+	return eventually(15*time.Second, func() error {
+		request, err := http.NewRequest("GET", "http://127.0.0.1:"+os.Getenv("E2E_HTTP_PORT")+path, nil)
+		if err != nil {
+			return err
+		}
+		request.Host = host
+		resp, err := (&http.Transport{DisableKeepAlives: true}).RoundTrip(request)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		if got := resp.Header.Get("Location"); resp.StatusCode != status || got != location {
+			return fmt.Errorf("http://%s%s answered %d to %q, want %d to %q", host, path, resp.StatusCode, got, status, location)
+		}
+		return nil
+	})
 }
 
 // eventually retries f until it returns nil, and returns its last error after the timeout.

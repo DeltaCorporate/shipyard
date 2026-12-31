@@ -288,6 +288,16 @@ func (c *Client) applyObject(obj, autoscaler *unstructured.Unstructured) error {
 				return err
 			}
 		}
+		if obj.GetKind() == "Ingress" {
+			// Kubernetes only writes the default class when it creates the ingress. Without it,
+			// controllers such as nginx stop serving the domains.
+			class, found, _ := unstructured.NestedString(existing.Object, "spec", "ingressClassName")
+			if _, chosen, _ := unstructured.NestedString(obj.Object, "spec", "ingressClassName"); found && !chosen {
+				if err := unstructured.SetNestedField(obj.Object, class, "spec", "ingressClassName"); err != nil {
+					return err
+				}
+			}
+		}
 		obj.SetResourceVersion(existing.GetResourceVersion())
 		_, err = resourceClient.Update(context.TODO(), obj, metav1.UpdateOptions{})
 		return err
@@ -362,6 +372,15 @@ func (c *Client) GetPodMetrics(appName string) ([]metricsv1beta1.PodMetrics, err
 		return nil, err
 	}
 	return podMetrics.Items, nil
+}
+
+// PodUsage adds up the CPU, in millicores, and the memory, in bytes, of the containers of a pod.
+func PodUsage(pod metricsv1beta1.PodMetrics) (millicores, bytes int64) {
+	for _, container := range pod.Containers {
+		millicores += container.Usage.Cpu().MilliValue()
+		bytes += container.Usage.Memory().Value()
+	}
+	return millicores, bytes
 }
 
 // GetDeployment returns a specific deployment

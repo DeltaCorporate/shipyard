@@ -5,6 +5,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/shipyard/cli/pkg/database"
 	"github.com/shipyard/cli/pkg/monitoring"
 	"github.com/spf13/cobra"
 )
@@ -15,10 +16,13 @@ var metricsCmd = &cobra.Command{
 	Long: `Display detailed resource metrics for your deployed applications.
 
 This command shows:
-- CPU and memory usage over time
-- Pod metrics breakdown
+- Average and highest CPU, in percent of one core
+- Average and highest memory, in MB
+- Number of pods that are ready
 - Response times of health checks
-- Historical trends
+
+CPU and memory add up all the pods of an app: two pods that each use a full core
+make 200%.
 
 Examples:
   shipyard metrics                    # Show metrics for all apps
@@ -54,7 +58,7 @@ func runMetrics(appName string, period time.Duration, format string) error {
 	defer collector.Close()
 
 	// Get metrics for the specified period
-	metrics, err := getMetricsForPeriod(collector, appName, period)
+	metrics, err := getMetricsForPeriod(collector.GetDB(), appName, period)
 	if err != nil {
 		return fmt.Errorf("failed to get metrics: %w", err)
 	}
@@ -74,12 +78,12 @@ func runMetrics(appName string, period time.Duration, format string) error {
 	return nil
 }
 
-// MetricsSummary represents aggregated metrics for an app
+// MetricsSummary represents aggregated metrics for an app, all its pods together
 type MetricsSummary struct {
 	AppName         string
-	AvgCPU          float64
+	AvgCPU          float64 // percent of one core
 	MaxCPU          float64
-	AvgMemory       float64
+	AvgMemory       float64 // MB
 	MaxMemory       float64
 	PodCount        int
 	AvgResponseTime float64
@@ -87,66 +91,46 @@ type MetricsSummary struct {
 	Period          time.Duration
 }
 
-func getMetricsForPeriod(collector *monitoring.Collector, appName string, period time.Duration) ([]MetricsSummary, error) {
-	db := collector.GetDB()
-	var summaries []MetricsSummary
-
+func getMetricsForPeriod(db *database.DB, appName string, period time.Duration) ([]MetricsSummary, error) {
+	var stored []database.AppMetricsSummary
 	if appName != "" {
-		// Get metrics for specific app
-		dbSummary, err := db.GetMetricsSummaryForApp(appName, period)
+		summary, err := db.GetMetricsSummaryForApp(appName, period)
 		if err != nil {
 			return nil, fmt.Errorf("failed to get metrics for app %s: %w", appName, err)
 		}
-
-		// Get health check data for response time
-		healthSummary, err := db.GetHealthSummary(appName, period)
-		var avgResponseTime float64
-		if err == nil {
-			avgResponseTime = healthSummary.AvgResponseTime
-		}
-
-		summaries = append(summaries, MetricsSummary{
-			AppName:         dbSummary.AppName,
-			AvgCPU:          dbSummary.AvgCPU,
-			MaxCPU:          dbSummary.MaxCPU,
-			AvgMemory:       dbSummary.AvgMemory,
-			MaxMemory:       dbSummary.MaxMemory,
-			PodCount:        int(dbSummary.PodCount),
-			AvgResponseTime: avgResponseTime,
-			DataPoints:      int(dbSummary.DataPoints),
-			Period:          period,
-		})
+		stored = append(stored, *summary)
 	} else {
-		// Get metrics for all apps
-		dbSummaries, err := db.GetMetricsSummaryForAllApps(period)
-		if err != nil {
-			return nil, fmt.Errorf("failed to get metrics: %w", err)
-		}
-
-		for _, dbSummary := range dbSummaries {
-			// Get health check data for response time
-			healthSummary, err := db.GetHealthSummary(dbSummary.AppName, period)
-			var avgResponseTime float64
-			if err == nil {
-				avgResponseTime = healthSummary.AvgResponseTime
-			}
-
-			summaries = append(summaries, MetricsSummary{
-				AppName:         dbSummary.AppName,
-				AvgCPU:          dbSummary.AvgCPU,
-				MaxCPU:          dbSummary.MaxCPU,
-				AvgMemory:       dbSummary.AvgMemory,
-				MaxMemory:       dbSummary.MaxMemory,
-				PodCount:        int(dbSummary.PodCount),
-				AvgResponseTime: avgResponseTime,
-				DataPoints:      int(dbSummary.DataPoints),
-				Period:          period,
-			})
+		var err error
+		if stored, err = db.GetMetricsSummaryForAllApps(period); err != nil {
+			return nil, err
 		}
 	}
 
+	var summaries []MetricsSummary
+	for _, summary := range stored {
+		var avgResponseTime float64
+		if health, err := db.GetHealthSummary(summary.AppName, period); err == nil {
+			avgResponseTime = health.AvgResponseTime
+		}
+		summaries = append(summaries, MetricsSummary{
+			AppName:         summary.AppName,
+			AvgCPU:          cpuPercent(summary.AvgCPU),
+			MaxCPU:          cpuPercent(summary.MaxCPU),
+			AvgMemory:       megabytes(summary.AvgMemory),
+			MaxMemory:       megabytes(summary.MaxMemory),
+			PodCount:        int(summary.PodCount),
+			AvgResponseTime: avgResponseTime,
+			DataPoints:      int(summary.DataPoints),
+			Period:          period,
+		})
+	}
 	return summaries, nil
 }
+
+// cpuPercent converts millicores to percent of one core.
+func cpuPercent(millicores float64) float64 { return millicores / 10 }
+
+func megabytes(bytes float64) float64 { return bytes / (1024 * 1024) }
 
 func displayMetricsTable(metrics []MetricsSummary, appName string, period time.Duration) {
 	if len(metrics) == 0 {
@@ -173,6 +157,11 @@ func displayMetricsTable(metrics []MetricsSummary, appName string, period time.D
 
 	// Data rows
 	for _, metric := range metrics {
+		if metric.DataPoints == 0 {
+			fmt.Printf("│%-15s│%-10s│%-10s│%-12s│%-12s│%-8s│%-12s│\n",
+				truncateString(metric.AppName, 15), "N/A", "N/A", "N/A", "N/A", "N/A", "N/A")
+			continue
+		}
 		fmt.Printf("│%-15s│%-10.1f│%-10.1f│%-12.1f│%-12.1f│%-8d│%-12.1f│\n",
 			truncateString(metric.AppName, 15),
 			metric.AvgCPU,
@@ -187,7 +176,8 @@ func displayMetricsTable(metrics []MetricsSummary, appName string, period time.D
 	fmt.Printf("└%-15s┴%-10s┴%-10s┴%-12s┴%-12s┴%-8s┴%-12s┘\n",
 		"───────────────", "──────────", "──────────", "────────────", "────────────", "────────", "────────────")
 
-	fmt.Printf("\n💡 Tip: Use 'shipyard monitor' for real-time monitoring\n")
+	fmt.Printf("\nCPU: 100%% is one full core. CPU and memory add up all the pods of the app.\n")
+	fmt.Printf("💡 Tip: Use 'shipyard monitor' for real-time monitoring\n")
 }
 
 func displayMetricsJSON(metrics []MetricsSummary) {

@@ -185,7 +185,7 @@ if shipyard deploy; then
   
   # Wait and check health
   sleep 30
-  if ! curl -f http://app.example.com/health; then
+  if ! curl -f https://app.example.com/health; then
     echo "❌ Health check failed, rolling back"
     shipyard rollback
     exit 1
