@@ -21,7 +21,6 @@ interface PaasConfig {
   }
   cicd: {
     enabled: boolean
-    imageTag?: string
   }
   resources: {
     cpu: string
@@ -59,8 +58,7 @@ export function YamlGenerator({ onGenerate }: YamlGeneratorProps) {
       type: 'ClusterIP'
     },
     cicd: {
-      enabled: false,
-      imageTag: '${IMAGE_TAG}'
+      enabled: false
     },
     resources: {
       cpu: '100m',
@@ -117,10 +115,6 @@ service:
 
 cicd:
   enabled: true`
-      if (config.cicd.imageTag && config.cicd.imageTag !== '${IMAGE_TAG}') {
-        yaml += `
-  image_tag: "${config.cicd.imageTag}"`
-      }
     }
 
     if (config.service.type === 'NodePort' && config.service.externalPort) {
@@ -670,17 +664,6 @@ health:
               <Label htmlFor="cicd-enabled" className="cursor-pointer">Enable CI/CD</Label>
             </div>
 
-            {config.cicd.enabled && (
-              <div>
-                <Label htmlFor="image-tag">Image Tag Variable</Label>
-                <Input
-                  id="image-tag"
-                  value={config.cicd.imageTag || ''}
-                  onChange={(e) => setConfig({...config, cicd: {...config.cicd, imageTag: e.target.value}})}
-                  placeholder="${IMAGE_TAG}"
-                />
-              </div>
-            )}
           </CardContent>
         </Card>
       </div>

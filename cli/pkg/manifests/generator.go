@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/shipyard/cli/pkg/config"
 	"github.com/shipyard/cli/pkg/k8s"
@@ -16,6 +15,7 @@ type Generator struct {
 	outputDir        string
 	version          *DeploymentVersion // Add version tracking
 	imagePullSecrets []string           // Registry secrets for private images
+	deployedSecrets  []string           // Those of the running version
 }
 
 // NewGenerator creates a new manifest generator
@@ -52,40 +52,16 @@ func NewGeneratorWithVersion(cfg *Config, version *DeploymentVersion) *Generator
 	}
 }
 
+// KeepRegistrySecrets reads the registry secrets of the running version. They stay when nobody
+// answers the question about registries, for example in a pipeline.
+func (g *Generator) KeepRegistrySecrets(client *k8s.Client) error {
+	secrets, err := client.GetImagePullSecrets(g.config.App.GetDNSName(), g.config.App.GetNamespace())
+	g.deployedSecrets = secrets
+	return err
+}
+
 // GenerateAppManifests creates all manifests for an application
 func (g *Generator) GenerateAppManifests() error {
-	// Handle CI/CD mode - check if this is initial deployment or update
-	if g.config.CICD.Enabled {
-		return g.handleCICDDeployment()
-	}
-
-	return g.generateStandardManifests()
-}
-
-// handleCICDDeployment manages CI/CD enabled deployments
-func (g *Generator) handleCICDDeployment() error {
-	appDir := filepath.Join(g.outputDir, "apps", g.config.App.Name)
-	deploymentFile := filepath.Join(appDir, "deployment.yaml")
-
-	// Check if this is the first deployment
-	if _, err := os.Stat(deploymentFile); os.IsNotExist(err) {
-		fmt.Printf("🚀 First deployment - creating manifests with real image, then switching to ${IMAGE_TAG}\n")
-
-		// First: Create manifests with real image
-		if err := g.generateStandardManifests(); err != nil {
-			return err
-		}
-
-		// Note: Image will be replaced with ${IMAGE_TAG} after successful deployment
-		return nil
-	} else {
-		fmt.Printf("🔄 CI/CD enabled - manifests already exist with ${IMAGE_TAG} placeholder\n")
-		return nil
-	}
-}
-
-// generateStandardManifests generates manifests for normal Shipyard deployment
-func (g *Generator) generateStandardManifests() error {
 	// Generate namespace if specified
 	if err := g.generateNamespace(); err != nil {
 		return err
@@ -147,32 +123,6 @@ func DeleteManifestsFromDirectory(client *k8s.Client, directory string) error {
 	return client.DeleteManifests(appName)
 }
 
-// updateDeploymentForCICD replaces the real image with ${IMAGE_TAG} placeholder
-func (g *Generator) updateDeploymentForCICD() error {
-	appDir := filepath.Join(g.outputDir, "apps", g.config.App.Name)
-	deploymentFile := filepath.Join(appDir, "deployment.yaml")
-
-	// Read current deployment file
-	content, err := os.ReadFile(deploymentFile)
-	if err != nil {
-		return fmt.Errorf("failed to read deployment file: %w", err)
-	}
-
-	// Replace the image line with ${IMAGE_TAG}
-	updatedContent := strings.ReplaceAll(string(content),
-		fmt.Sprintf("image: %s", g.config.App.Image),
-		"image: ${IMAGE_TAG}")
-
-	// Write updated content back
-	err = os.WriteFile(deploymentFile, []byte(updatedContent), 0644)
-	if err != nil {
-		return fmt.Errorf("failed to write updated deployment file: %w", err)
-	}
-
-	fmt.Printf("🔄 Updated deployment.yaml: %s → ${IMAGE_TAG}\n", g.config.App.Image)
-	return nil
-}
-
 // generateNamespace creates a namespace manifest if needed
 func (g *Generator) generateNamespace() error {
 	targetNamespace := g.config.App.GetNamespace()
@@ -209,9 +159,4 @@ metadata:
 	}
 
 	return nil
-}
-
-// UpdateDeploymentForCICD replaces the real image with ${IMAGE_TAG} placeholder (public method)
-func (g *Generator) UpdateDeploymentForCICD() error {
-	return g.updateDeploymentForCICD()
 }

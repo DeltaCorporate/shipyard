@@ -24,6 +24,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
+	"k8s.io/client-go/util/retry"
 	metricsv1beta1 "k8s.io/metrics/pkg/apis/metrics/v1beta1"
 	metricsclientset "k8s.io/metrics/pkg/client/clientset/versioned"
 )
@@ -35,6 +36,32 @@ type Client struct {
 	metricsClient metricsclientset.Interface
 	config        *rest.Config
 	namespace     string
+	expectedImage string
+}
+
+// ExpectImage makes the next apply fail if the Deployment no longer asks for this image: the
+// pipeline changed it since we read it, and applying would silently undo that.
+func (c *Client) ExpectImage(image string) {
+	c.expectedImage = image
+}
+
+// checkExpectedImage compares the image of a Deployment with the expected one.
+func (c *Client) checkExpectedImage(existing *unstructured.Unstructured) error {
+	if c.expectedImage == "" || existing.GetKind() != "Deployment" {
+		return nil
+	}
+	containers, _, err := unstructured.NestedSlice(existing.Object, "spec", "template", "spec", "containers")
+	if err != nil {
+		return err
+	}
+	for _, item := range containers {
+		container, ok := item.(map[string]interface{})
+		if ok && container["name"] == existing.GetName() && container["image"] != c.expectedImage {
+			return fmt.Errorf("the image changed from %s to %v during the deploy, probably by your pipeline: run the deploy again",
+				c.expectedImage, container["image"])
+		}
+	}
+	return nil
 }
 
 // LogsOptions configures log retrieval
@@ -212,22 +239,24 @@ func (c *Client) applyYAMLDocument(data []byte) error {
 		resourceClient = c.dynamicClient.Resource(gvr).Namespace(obj.GetNamespace())
 	}
 
-	// Try to get existing resource
-	existing, err := resourceClient.Get(context.TODO(), obj.GetName(), metav1.GetOptions{})
-
-	if k8serrors.IsNotFound(err) {
-		// Create new resource
-		_, err = resourceClient.Create(context.TODO(), obj, metav1.CreateOptions{})
+	// Create or update. The cluster can change the resource between our read and our write,
+	// for example during a rollout: read it again and retry then.
+	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+		existing, err := resourceClient.Get(context.TODO(), obj.GetName(), metav1.GetOptions{})
+		if k8serrors.IsNotFound(err) {
+			_, err = resourceClient.Create(context.TODO(), obj, metav1.CreateOptions{})
+			return err
+		}
+		if err != nil {
+			return err
+		}
+		if err := c.checkExpectedImage(existing); err != nil {
+			return err
+		}
+		obj.SetResourceVersion(existing.GetResourceVersion())
+		_, err = resourceClient.Update(context.TODO(), obj, metav1.UpdateOptions{})
 		return err
-	} else if err != nil {
-		return err
-	}
-
-	// Update existing resource
-	obj.SetResourceVersion(existing.GetResourceVersion())
-	_, err = resourceClient.Update(context.TODO(), obj, metav1.UpdateOptions{})
-
-	return err
+	})
 }
 
 // ShowStatus displays the status of applications
@@ -516,6 +545,45 @@ func (c *Client) GetDeployment(appName string) (*appsv1.Deployment, error) {
 		return nil, err
 	}
 	return deployment, nil
+}
+
+// GetDeployedImage returns the image an app's Deployment asks for. It returns "" if there is no
+// Deployment, or if its first and only version does not work: that one came from paas.yaml.
+func (c *Client) GetDeployedImage(name, namespace string) (string, error) {
+	deployment, err := c.clientset.AppsV1().Deployments(namespace).Get(
+		context.TODO(), name, metav1.GetOptions{})
+	if k8serrors.IsNotFound(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("failed to get deployment %s: %w", name, err)
+	}
+	if deployment.Annotations["deployment.kubernetes.io/revision"] == "1" && deployment.Status.AvailableReplicas == 0 {
+		return "", nil
+	}
+	for _, container := range deployment.Spec.Template.Spec.Containers {
+		if container.Name == name {
+			return container.Image, nil
+		}
+	}
+	return "", nil
+}
+
+// GetImagePullSecrets returns the names of the registry secrets that an app uses.
+func (c *Client) GetImagePullSecrets(name, namespace string) ([]string, error) {
+	deployment, err := c.clientset.AppsV1().Deployments(namespace).Get(
+		context.TODO(), name, metav1.GetOptions{})
+	if k8serrors.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get deployment %s: %w", name, err)
+	}
+	var names []string
+	for _, secret := range deployment.Spec.Template.Spec.ImagePullSecrets {
+		names = append(names, secret.Name)
+	}
+	return names, nil
 }
 
 // GetService returns a specific service

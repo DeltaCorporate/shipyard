@@ -3,9 +3,11 @@ package manifests
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"text/template"
 
 	"github.com/shipyard/cli/pkg/registry"
@@ -43,6 +45,14 @@ func (g *Generator) GenerateRegistrySecrets(appDir string) ([]string, error) {
 
 	// Always use interactive selection
 	selectedRegistries, err = manager.SelectRegistriesInteractive(g.config.App.Image)
+	if errors.Is(err, registry.ErrNoAnswer) {
+		if len(g.deployedSecrets) > 0 {
+			fmt.Printf("🔐 Keeping registry secrets: %s\n", strings.Join(g.deployedSecrets, ", "))
+		} else {
+			fmt.Println("✅ No registry secrets will be used")
+		}
+		return g.deployedSecrets, nil
+	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to select registries interactively: %w", err)
 	}

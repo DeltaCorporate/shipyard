@@ -308,26 +308,12 @@ domains:
     path: /api/v1
 ```
 
-## Environment Variable Substitution
+## Variables
 
-You can use environment variables in your `paas.yaml`:
+Shipyard does not replace variables such as `${IMAGE_TAG}` in `paas.yaml`. A deploy refuses an image that contains one. To deploy the image that your pipeline just built, use:
 
-```yaml
-app:
-  name: my-app
-  image: ghcr.io/user/app:${IMAGE_TAG}
-  port: 3000
-
-secrets:
-  DATABASE_URL: ${DATABASE_URL}
-  API_KEY: ${API_KEY}
-```
-
-Set variables in your shell or CI/CD:
 ```bash
-export IMAGE_TAG=v1.2.3
-export DATABASE_URL=postgresql://...
-shipyard deploy
+shipyard deploy --image ghcr.io/user/app:v1.2.3
 ```
 
 ## Validation

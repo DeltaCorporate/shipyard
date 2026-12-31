@@ -121,16 +121,43 @@ func TestCICDMode(t *testing.T) {
 	u := newUser(t)
 	name := unique("e2e-cicd")
 	cleanNamespaces(t, name)
+	const cicd = "cicd: {enabled: true}\n"
 
-	dir := u.app(name, whoami(name, imageV1, 80, "cicd: {enabled: true}\n"))
+	// Shipyard does not replace variables.
+	dir := u.app(name, whoami(name, "traefik/whoami:${IMAGE_TAG}", 80, cicd))
+	if _, err := u.shipyard(dir, 30*time.Second, "deploy"); err == nil || !strings.Contains(err.Error(), "--image") {
+		t.Errorf("deploy of an image with a variable: %v", err)
+	}
+
+	// A typo in the first image can be fixed in paas.yaml.
+	u.app(name, whoami(name, imageBroken, 80, cicd))
+	_, _ = u.shipyard(dir, 15*time.Second, "deploy")
+	u.app(name, whoami(name, imageV1, 80, cicd))
 	u.mustDeploy(dir)
 	check(t, expectImage(name, name, imageV1))
 
-	u.app(name, whoami(name, imageV2, 80, "cicd: {enabled: true}\n"))
-	if _, err := u.shipyard(dir, 30*time.Second, "deploy"); err != nil && !errors.Is(err, errTimeout) {
+	// The pipeline ships v2. Changing a setting must not bring v1 back.
+	if _, err := kubectl("-n", name, "set", "image", "deployment/"+name, name+"="+imageV2); err != nil {
 		t.Fatal(err)
 	}
-	knownBug(t, "SHIP-7", `asks for image "${IMAGE_TAG}"`, expectImage(name, name, imageV2))
+	u.app(name, strings.Replace(whoami(name, imageV1, 80, cicd), "cpu: 20m", "cpu: 25m", 1))
+	u.mustDeploy(dir)
+	check(t, expectImage(name, name, imageV2))
+	cpu, err := kubectl("-n", name, "get", "deployment", name, "-o", "jsonpath={.spec.template.spec.containers[0].resources.requests.cpu}")
+	check(t, err)
+	if cpu != "25m" {
+		t.Errorf("the new CPU request was not applied: %q", cpu)
+	}
+
+	if _, err := u.shipyard(dir, 2*time.Minute, "rollback", "v1.10.2"); err != nil {
+		t.Fatal(err)
+	}
+	check(t, expectImage(name, name, imageV1))
+
+	if _, err := u.shipyard(dir, 2*time.Minute, "deploy", "--image", imageV2); err != nil {
+		t.Fatal(err)
+	}
+	check(t, expectImage(name, name, imageV2))
 }
 
 func TestStatusLogsAndDelete(t *testing.T) {

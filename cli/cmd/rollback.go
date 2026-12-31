@@ -89,7 +89,17 @@ func runRollback(targetIdentifier string) error {
 	}
 
 	// Generate manifests with rollback version
+	client, err := k8s.NewClient()
+	if err != nil {
+		// Mark rollback as failed
+		newVersionManager.UpdateVersionStatus(rollbackVersion.Version, "failed")
+		return fmt.Errorf("failed to create k8s client: %w", err)
+	}
 	generator := manifests.NewGeneratorWithVersion(config, rollbackVersion)
+	if err := generator.KeepRegistrySecrets(client); err != nil {
+		newVersionManager.UpdateVersionStatus(rollbackVersion.Version, "failed")
+		return err
+	}
 
 	fmt.Printf("📦 Generating rollback manifests...\n")
 
@@ -108,13 +118,6 @@ func runRollback(targetIdentifier string) error {
 
 	// Apply manifests to Kubernetes
 	fmt.Println("☸️  Applying rollback to Kubernetes cluster...")
-	client, err := k8s.NewClient()
-	if err != nil {
-		// Mark rollback as failed
-		newVersionManager.UpdateVersionStatus(rollbackVersion.Version, "failed")
-		return fmt.Errorf("failed to create k8s client: %w", err)
-	}
-
 	if err := client.ApplyManifestsWithNamespace(config.App.Name, config.App.GetNamespace()); err != nil {
 		// Mark rollback as failed
 		newVersionManager.UpdateVersionStatus(rollbackVersion.Version, "failed")
