@@ -110,7 +110,7 @@ Cette commande va :
 ### Voir les logs
 
 ```bash
-./shipyard logs my-api --tail
+./shipyard logs my-api -f
 ./shipyard logs my-api --since=1h
 ```
 

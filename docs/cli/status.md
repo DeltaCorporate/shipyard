@@ -4,7 +4,7 @@ Show the current status of deployed applications.
 
 ## Synopsis
 
-Displays the current status of all deployed applications including pods, services, and ingress resources in your Kubernetes cluster.
+Displays the applications deployed by Shipyard in every namespace. Set `SHIPYARD_NAMESPACE` to look at a single one.
 
 ## Usage
 
@@ -18,34 +18,19 @@ shipyard status [flags]
   -h, --help   help for status
 ```
 
-## What Status Shows
-
-The status command provides an overview of:
-
-- **Pods** - Running status, restarts, age
-- **Services** - Service type, cluster IP, ports
-- **Ingress** - Domain mappings and SSL status
-- **Deployments** - Replica counts and availability
-
 ## Example Output
 
 ```
 📊 Application Status:
-
-NAMESPACE    NAME         READY   STATUS    RESTARTS   AGE
-default      web-app      3/3     Running   0          2d
-default      api-service  2/2     Running   1          1d
-
-Services:
-NAME         TYPE       CLUSTER-IP     EXTERNAL-IP   PORT(S)
-web-app      ClusterIP  10.96.45.123   <none>        80/TCP
-api-service  ClusterIP  10.96.12.456   <none>        8080/TCP
-
-Ingress:
-NAME              CLASS   HOSTS                 ADDRESS        PORTS     AGE
-example-com       nginx   app.example.com       192.168.1.100  80,443    1d
-                          api.example.com
+APP                      NAMESPACE                STATUS     REPLICAS   AGE
+api-service              team-a                   Updating   1/2        24h0m0s
+web-app                  web-app                  Running    3/3        48h0m0s
 ```
+
+- **Running** - every replica is ready and up to date
+- **Updating** - some replicas are not ready, or still run the previous version
+- **Down** - no replica is ready
+- **Stopped** - scaled to zero
 
 ## Examples
 
@@ -89,7 +74,7 @@ shipyard logs failing-app
 
 ```
 📊 Application Status:
-   No applications found.
+No applications deployed
 ```
 
 This means no Shipyard-managed applications are deployed. Deploy an app first:
@@ -101,8 +86,8 @@ shipyard deploy
 ### Pods Not Ready
 
 ```
-NAMESPACE    NAME     READY   STATUS    RESTARTS   AGE
-default      web-app  0/3     Pending   0          30s
+APP                      NAMESPACE                STATUS     REPLICAS   AGE
+web-app                  web-app                  Down       0/3        0s
 ```
 
 Common causes:
@@ -112,8 +97,8 @@ Common causes:
 
 Check pod details:
 ```bash
-kubectl describe pod <pod-name>
-kubectl logs <pod-name>
+kubectl describe pods -n web-app -l app=web-app
+shipyard logs web-app
 ```
 
 ### Connection Issues

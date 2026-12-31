@@ -178,8 +178,12 @@ func TestStatusLogsAndDelete(t *testing.T) {
 			dir := u.app(tc.name, config)
 			u.mustDeploy(dir)
 
-			knownBug(t, "SHIP-11", "No applications deployed", u.expectOutput(dir, tc.name, "status"))
-			knownBug(t, "SHIP-11", "no pods found for app", u.expectOutput(dir, "Starting up on port 80", "logs", tc.name))
+			check(t, u.expectOutput(dir, tc.namespace, "status"))
+			check(t, u.expectOutput(dir, "Starting up on port 80", "logs", tc.name))
+			check(t, u.expectOutput(dir, "Starting up on port 80", "logs"))
+			if _, err := u.shipyard(dir, 30*time.Second, "logs", "missing-app"); err == nil {
+				t.Error("logs of an unknown app exit with code 0")
+			}
 
 			_, err := u.shipyard(dir, 2*time.Minute, "delete", tc.name, "--force")
 			check(t, err)

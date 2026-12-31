@@ -143,7 +143,7 @@ func runDeploy() error {
 
 		// Try to get some diagnostic information
 		fmt.Println("\n🔍 Diagnostic information:")
-		if pods, podErr := client.GetPods(config.App.Name); podErr == nil {
+		if pods, podErr := client.InNamespace(config.App.GetNamespace()).GetPods(config.App.GetDNSName()); podErr == nil {
 			for _, pod := range pods {
 				fmt.Printf("   Pod %s: %s\n", pod.Name, pod.Status.Phase)
 				if pod.Status.Phase == "Failed" || pod.Status.Phase == "Pending" {

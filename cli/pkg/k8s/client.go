@@ -64,12 +64,6 @@ func (c *Client) checkExpectedImage(existing *unstructured.Unstructured) error {
 	return nil
 }
 
-// LogsOptions configures log retrieval
-type LogsOptions struct {
-	Follow bool
-	Since  string
-}
-
 // NewClient creates a new Kubernetes client
 func NewClient() (*Client, error) {
 	// Try to load kubeconfig
@@ -259,100 +253,6 @@ func (c *Client) applyYAMLDocument(data []byte) error {
 	})
 }
 
-// ShowStatus displays the status of applications
-func (c *Client) ShowStatus() error {
-	fmt.Println("📊 Application Status:")
-
-	// Get all deployments with shipyard label
-	deployments, err := c.clientset.AppsV1().Deployments(c.namespace).List(
-		context.TODO(), metav1.ListOptions{
-			LabelSelector: "managed-by=shipyard",
-		})
-	if err != nil {
-		return fmt.Errorf("failed to list deployments: %w", err)
-	}
-
-	if len(deployments.Items) == 0 {
-		fmt.Println("No applications deployed")
-		return nil
-	}
-
-	fmt.Printf("┌%-20s┬%-12s┬%-10s┬%-15s┐\n", strings.Repeat("─", 20), strings.Repeat("─", 12), strings.Repeat("─", 10), strings.Repeat("─", 15))
-	fmt.Printf("│%-20s│%-12s│%-10s│%-15s│\n", "APP", "STATUS", "REPLICAS", "AGE")
-	fmt.Printf("├%-20s┼%-12s┼%-10s┼%-15s┤\n", strings.Repeat("─", 20), strings.Repeat("─", 12), strings.Repeat("─", 10), strings.Repeat("─", 15))
-
-	for _, deployment := range deployments.Items {
-		status := "Running"
-		if deployment.Status.ReadyReplicas != deployment.Status.Replicas {
-			status = "Pending"
-		}
-		if deployment.Status.UnavailableReplicas > 0 {
-			status = "Warning"
-		}
-
-		replicas := fmt.Sprintf("%d/%d", deployment.Status.ReadyReplicas, deployment.Status.Replicas)
-		age := time.Since(deployment.CreationTimestamp.Time).Truncate(time.Minute)
-
-		fmt.Printf("│%-20s│%-12s│%-10s│%-15s│\n",
-			deployment.Name, status, replicas, age.String())
-	}
-
-	fmt.Printf("└%-20s┴%-12s┴%-10s┴%-15s┘\n", strings.Repeat("─", 20), strings.Repeat("─", 12), strings.Repeat("─", 10), strings.Repeat("─", 15))
-
-	return nil
-}
-
-// GetLogs retrieves logs for an application
-func (c *Client) GetLogs(appName string, options LogsOptions) error {
-	if appName == "" {
-		return fmt.Errorf("app name is required")
-	}
-
-	fmt.Printf("📋 Logs for app: %s\n", appName)
-
-	// Get pods for the app
-	pods, err := c.clientset.CoreV1().Pods(c.namespace).List(
-		context.TODO(), metav1.ListOptions{
-			LabelSelector: fmt.Sprintf("app=%s", appName),
-		})
-	if err != nil {
-		return fmt.Errorf("failed to list pods: %w", err)
-	}
-
-	if len(pods.Items) == 0 {
-		return fmt.Errorf("no pods found for app %s", appName)
-	}
-
-	// For now, just get logs from the first pod
-	// TODO: Merge logs from multiple pods
-	pod := pods.Items[0]
-
-	logOptions := &corev1.PodLogOptions{
-		Follow: options.Follow,
-	}
-
-	if options.Since != "" {
-		duration, err := time.ParseDuration(options.Since)
-		if err != nil {
-			return fmt.Errorf("invalid since duration: %w", err)
-		}
-		sinceSeconds := int64(duration.Seconds())
-		logOptions.SinceSeconds = &sinceSeconds
-	}
-
-	req := c.clientset.CoreV1().Pods(c.namespace).GetLogs(pod.Name, logOptions)
-
-	logs, err := req.Stream(context.TODO())
-	if err != nil {
-		return fmt.Errorf("failed to stream logs: %w", err)
-	}
-	defer logs.Close()
-
-	// Stream logs to stdout
-	_, err = io.Copy(os.Stdout, logs)
-	return err
-}
-
 // loadKubeConfig loads the Kubernetes configuration
 func loadKubeConfig() (*rest.Config, error) {
 	// Try in-cluster config first
@@ -417,10 +317,8 @@ func (c *Client) waitForDeployment(name, namespace string, timeout time.Duration
 		}
 
 		// Also check pod status for more detailed info
-		pods, err := c.clientset.CoreV1().Pods(c.namespace).List(
-			context.TODO(), metav1.ListOptions{
-				LabelSelector: fmt.Sprintf("app=%s", name),
-			})
+		pods, err := c.clientset.CoreV1().Pods(namespace).List(
+			context.TODO(), metav1.ListOptions{LabelSelector: appSelector(name)})
 		if err == nil {
 			for _, pod := range pods.Items {
 				if pod.Status.Phase == "Pending" {
@@ -446,7 +344,7 @@ func (c *Client) waitForDeployment(name, namespace string, timeout time.Duration
 							if containerStatus.State.Running != nil {
 								fmt.Printf("🚀 Container %s starting...\n", containerStatus.Name)
 								// Show recent logs for starting containers
-								c.showRecentLogs(pod.Name, containerStatus.Name, 5)
+								c.showRecentLogs(namespace, pod.Name, containerStatus.Name, 5)
 							}
 						}
 					}
@@ -454,7 +352,7 @@ func (c *Client) waitForDeployment(name, namespace string, timeout time.Duration
 				if pod.Status.Phase == "Failed" {
 					fmt.Printf("❌ Pod %s failed: %s\n", pod.Name, pod.Status.Message)
 					// Show logs for failed pods
-					c.showRecentLogs(pod.Name, "", 10)
+					c.showRecentLogs(namespace, pod.Name, "", 10)
 				}
 			}
 		}
@@ -664,7 +562,7 @@ func (c *Client) IsMetricsServerAvailable() bool {
 }
 
 // showRecentLogs displays recent logs from a pod/container
-func (c *Client) showRecentLogs(podName, containerName string, lines int) {
+func (c *Client) showRecentLogs(namespace, podName, containerName string, lines int) {
 	logOptions := &corev1.PodLogOptions{
 		TailLines: int64Ptr(int64(lines)),
 	}
@@ -673,7 +571,7 @@ func (c *Client) showRecentLogs(podName, containerName string, lines int) {
 		logOptions.Container = containerName
 	}
 
-	req := c.clientset.CoreV1().Pods(c.namespace).GetLogs(podName, logOptions)
+	req := c.clientset.CoreV1().Pods(namespace).GetLogs(podName, logOptions)
 
 	logs, err := req.Stream(context.TODO())
 	if err != nil {

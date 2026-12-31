@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"fmt"
+	"log"
+	"os"
 
 	"github.com/shipyard/cli/pkg/k8s"
 	"github.com/spf13/cobra"
@@ -10,10 +12,11 @@ import (
 var statusCmd = &cobra.Command{
 	Use:   "status",
 	Short: "Show status of deployed applications",
-	Long:  `Display the current status of all deployed applications including pods, services, and ingress.`,
+	Long: `Display the status of the applications deployed by Shipyard, in every namespace.
+Set SHIPYARD_NAMESPACE to look at a single one.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		if err := runStatus(); err != nil {
-			fmt.Printf("Error: %v\n", err)
+			log.Fatalf("Failed to show status: %v", err)
 		}
 	},
 }
@@ -26,5 +29,5 @@ func runStatus() error {
 		return fmt.Errorf("failed to create k8s client: %w", err)
 	}
 
-	return client.ShowStatus()
+	return client.ShowStatus(os.Stdout)
 }

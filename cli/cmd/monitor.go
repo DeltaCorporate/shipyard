@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -10,8 +11,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/shipyard/cli/pkg/k8s"
 	"github.com/shipyard/cli/pkg/monitoring"
 	"github.com/spf13/cobra"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 )
 
@@ -323,7 +326,14 @@ func (m *MonitorDisplay) getAppStatus(app monitoring.App, alertsOnly bool) (moni
 	}
 
 	// Get deployment info from Kubernetes
-	deployment, err := m.collector.GetK8sClient().GetDeployment(app.Name)
+	client, name, err := m.collector.LocateApp(app.Name)
+	if err != nil && !errors.Is(err, k8s.ErrAppNotFound) {
+		return status, err
+	}
+	var deployment *appsv1.Deployment
+	if err == nil {
+		deployment, err = client.GetDeployment(name)
+	}
 	if err != nil {
 		// App might not be deployed yet
 		status.Status = "not-deployed"
@@ -360,7 +370,7 @@ func (m *MonitorDisplay) getAppStatus(app monitoring.App, alertsOnly bool) (moni
 	}
 
 	// Get metrics
-	metrics, err := m.getAppMetrics(app)
+	metrics, err := m.getAppMetrics(client, name)
 	if err == nil {
 		status.Metrics = metrics
 	}
@@ -380,9 +390,9 @@ func (m *MonitorDisplay) getAppStatus(app monitoring.App, alertsOnly bool) (moni
 	return status, nil
 }
 
-func (m *MonitorDisplay) getAppMetrics(app monitoring.App) (*monitoring.AppMetrics, error) {
+func (m *MonitorDisplay) getAppMetrics(client *k8s.Client, name string) (*monitoring.AppMetrics, error) {
 	// Get pod metrics from Kubernetes
-	podMetrics, err := m.collector.GetK8sClient().GetPodMetrics(app.Name)
+	podMetrics, err := client.GetPodMetrics(name)
 	if err != nil {
 		return nil, err
 	}
@@ -392,7 +402,7 @@ func (m *MonitorDisplay) getAppMetrics(app monitoring.App) (*monitoring.AppMetri
 	}
 
 	// Get pods for counting
-	pods, err := m.collector.GetK8sClient().GetPods(app.Name)
+	pods, err := client.GetPods(name)
 	if err != nil {
 		return nil, err
 	}
