@@ -83,7 +83,7 @@ my-registry.com:5000            admin           docker              2024-01-16 0
 ```
 
 ::: warning Security Note
-Passwords are displayed as `***` for security. The actual encrypted passwords are stored securely in the local SQLite database.
+Passwords are displayed as `***` for security. They are encrypted in the local database.
 :::
 
 ## remove
@@ -140,9 +140,17 @@ Shipyard automatically detects which registry credentials to use based on your i
 
 ## Security
 
-- **Encryption**: All passwords and tokens are encrypted using AES-256-GCM before storage
-- **Local Storage**: Credentials are stored in a local SQLite database (`~/.shipyard/credentials.db`)
-- **No Network**: Credentials are never transmitted except during deployment to Kubernetes
+- **Encryption**: passwords and tokens are encrypted with AES-256-GCM and a random key, `~/.shipyard/registry.key`. Someone who has both the key and the database can read them: do not share this folder
+- **Rights**: only your account can read `~/.shipyard`
+- **Network**: credentials only go to your cluster, as Kubernetes secrets, during a deploy
+
+::: warning Old project folders
+The first versions wrote manifests in a `manifests/` folder of your project, with secrets in clear. `shipyard migrate` moves them to `~/.shipyard` without the secrets, then removes the folder. Check that it was never committed.
+:::
+
+::: danger Renew the tokens saved with older versions
+They were encrypted with a key written in the public source code. Shipyard encrypts them again with your own key at the next deploy, but copies of the old database can still be read. Create new tokens, then run `shipyard registry remove` and `shipyard registry add`.
+:::
 
 ## Supported Registries
 

@@ -108,7 +108,7 @@ func getCheckFilePath() string {
 	}
 
 	shipyardDir := filepath.Join(homeDir, ".shipyard")
-	os.MkdirAll(shipyardDir, 0755)
+	os.MkdirAll(shipyardDir, 0700)
 
 	return filepath.Join(shipyardDir, "version-check.json")
 }

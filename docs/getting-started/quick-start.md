@@ -42,7 +42,6 @@ Expected output:
 🚀 Starting deployment for hello-world...
 📁 Created directory: manifests/apps/hello-world
 📄 Generated: manifests/apps/hello-world/deployment.yaml (version: v1703123456)
-📄 Generated: manifests/apps/hello-world/secrets.yaml
 📄 Generated: manifests/apps/hello-world/service.yaml
 ☸️  Applying manifests to Kubernetes cluster...
 ✅ Deployment successful!

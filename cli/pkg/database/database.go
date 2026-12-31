@@ -28,7 +28,8 @@ func NewDB() (*DB, error) {
 	}
 
 	// Open database connection
-	conn, err := sql.Open("sqlite", dbPath)
+	// Another command may be writing: wait for it instead of failing
+	conn, err := sql.Open("sqlite", dbPath+"?_pragma=busy_timeout(10000)")
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
@@ -46,6 +47,10 @@ func NewDB() (*DB, error) {
 	// Initialize schema
 	if err := db.initSchema(); err != nil {
 		return nil, fmt.Errorf("failed to initialize schema: %w", err)
+	}
+	config.Protect(dbPath, 0600)
+	if err := db.removeStoredSecrets(); err != nil {
+		return nil, fmt.Errorf("failed to remove the secrets of older versions from %s: %w", dbPath, err)
 	}
 
 	return db, nil

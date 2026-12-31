@@ -83,10 +83,10 @@ func (g *Generator) GenerateIngress() error {
 		return err
 	}
 	appDir := filepath.Join(g.outputDir, "apps", g.config.App.Name)
-	if err := os.MkdirAll(appDir, 0755); err != nil {
+	if err := os.MkdirAll(appDir, 0700); err != nil {
 		return fmt.Errorf("failed to create app directory %s: %w", appDir, err)
 	}
-	return os.WriteFile(filepath.Join(appDir, k8s.RemovedIngressFile), nil, 0644)
+	return os.WriteFile(filepath.Join(appDir, k8s.RemovedIngressFile), nil, 0600)
 }
 
 // writeIngress reports whether the app has domains.
@@ -105,7 +105,7 @@ func (g *Generator) writeIngress(domainManager *domains.Manager) (bool, error) {
 		return false, nil
 	}
 
-	if err := os.MkdirAll(appDir, 0755); err != nil {
+	if err := os.MkdirAll(appDir, 0700); err != nil {
 		return false, fmt.Errorf("failed to create app directory %s: %w", appDir, err)
 	}
 	if err := writeManifest(ingressFile, g.ingress(appDomains)); err != nil {

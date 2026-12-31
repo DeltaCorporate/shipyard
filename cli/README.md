@@ -202,8 +202,6 @@ manifests/
 ├── apps/
 │   └── my-api/
 │       ├── deployment.yaml (avec labels de version)
-│       ├── secrets.yaml
-│       ├── registry-secret.yaml (secrets Docker pour namespace)
 │       └── service.yaml
 ├── shared/
 │   ├── namespace-my-api.yaml (namespace automatique)

@@ -41,7 +41,6 @@ Expected output:
 🚀 Starting deployment for my-app...
 📁 Created directory: manifests/apps/my-app
 📄 Generated: manifests/apps/my-app/deployment.yaml (version: v1703123456)
-📄 Generated: manifests/apps/my-app/secrets.yaml
 📄 Generated: manifests/apps/my-app/service.yaml
 ☸️  Applying manifests to Kubernetes cluster...
 ✅ Deployment successful!

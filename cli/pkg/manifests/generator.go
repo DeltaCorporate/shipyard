@@ -9,6 +9,7 @@ import (
 	"github.com/shipyard/cli/pkg/k8s"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 )
 
 // Generator handles the generation of Kubernetes manifests
@@ -18,6 +19,7 @@ type Generator struct {
 	version          *DeploymentVersion // Add version tracking
 	imagePullSecrets []string           // Registry secrets for private images
 	deployedSecrets  []string           // Those of the running version
+	secrets          []runtime.Object   // For the cluster only: they never touch the disk
 }
 
 // NewGenerator creates a new manifest generator
@@ -72,12 +74,13 @@ func (g *Generator) GenerateAppManifests() error {
 	appDir := filepath.Join(g.outputDir, "apps", g.config.App.Name)
 
 	// Create app directory
-	if err := os.MkdirAll(appDir, 0755); err != nil {
+	if err := os.MkdirAll(appDir, 0700); err != nil {
 		return fmt.Errorf("failed to create app directory %s: %w", appDir, err)
 	}
 
 	// Generate registry secrets if needed
-	imagePullSecrets, err := g.GenerateRegistrySecrets(appDir)
+	g.secrets = nil
+	imagePullSecrets, err := g.GenerateRegistrySecrets()
 	if err != nil {
 		return fmt.Errorf("failed to generate registry secrets: %w", err)
 	}
@@ -88,9 +91,8 @@ func (g *Generator) GenerateAppManifests() error {
 		return fmt.Errorf("failed to generate deployment: %w", err)
 	}
 
-	// Generate secrets.yaml (with base64 encoded values)
-	if err := g.generateSecrets(appDir); err != nil {
-		return fmt.Errorf("failed to generate secrets: %w", err)
+	if len(g.config.Secrets) > 0 {
+		g.secrets = append(g.secrets, g.appSecret())
 	}
 
 	// Generate service.yaml
@@ -99,6 +101,11 @@ func (g *Generator) GenerateAppManifests() error {
 	}
 
 	return nil
+}
+
+// Secrets returns the manifests of the secrets, for ApplyManifests.
+func (g *Generator) Secrets() ([]byte, error) {
+	return encodeManifest(g.secrets...)
 }
 
 // NamespaceFile is the name of the shared manifest of a namespace
@@ -116,7 +123,7 @@ func (g *Generator) generateNamespace() error {
 	}
 
 	sharedDir := filepath.Join(g.outputDir, "shared")
-	if err := os.MkdirAll(sharedDir, 0755); err != nil {
+	if err := os.MkdirAll(sharedDir, 0700); err != nil {
 		return fmt.Errorf("failed to create shared directory %s: %w", sharedDir, err)
 	}
 

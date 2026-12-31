@@ -198,7 +198,7 @@ secrets:
 ```
 
 ::: warning Security
-Values in `secrets` are base64-encoded and stored as Kubernetes secrets. Do not commit sensitive values to version control. Use environment variable substitution in CI/CD instead.
+Shipyard sends `secrets` to the cluster as Kubernetes secrets, and keeps no copy in `~/.shipyard`. They stay readable in `paas.yaml`: do not commit it with real values. Shipyard does not replace variables, so in a pipeline, write the file from your CI secrets before the deploy.
 :::
 
 ## Resource Management

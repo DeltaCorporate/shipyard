@@ -94,7 +94,7 @@ The following Kubernetes resources are removed:
 ### Local Files
 
 - **Manifest directory**: `~/.shipyard/manifests/apps/[app-name]/` and all contents
-- **Generated YAML files**: deployment.yaml, service.yaml, secrets.yaml, etc.
+- **Generated YAML files**: deployment.yaml, service.yaml, etc.
 
 ### Database Data
 

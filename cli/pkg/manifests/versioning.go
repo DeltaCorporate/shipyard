@@ -98,7 +98,9 @@ func (vm *VersionManager) SaveVersion(version *DeploymentVersion) error {
 	}
 
 	// Serialize config to JSON
-	configJSON, err := json.Marshal(version.Config)
+	config := *version.Config
+	config.Secrets = nil // a rollback takes those of paas.yaml
+	configJSON, err := json.Marshal(config)
 	if err != nil {
 		return fmt.Errorf("failed to marshal config: %w", err)
 	}
@@ -497,6 +499,7 @@ func (vm *VersionManager) generateImageHash(image string) string {
 func (vm *VersionManager) generateConfigHash(config *Config) (string, error) {
 	// Create a copy without dynamic fields
 	configCopy := *config
+	configCopy.Secrets = nil // a hash helps to guess them
 
 	// Convert to JSON for consistent hashing
 	data, err := json.Marshal(configCopy)
