@@ -7,6 +7,8 @@ import (
 
 	"github.com/shipyard/cli/pkg/config"
 	"github.com/shipyard/cli/pkg/k8s"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // Generator handles the generation of Kubernetes manifests
@@ -125,19 +127,11 @@ func (g *Generator) generateNamespace() error {
 		return nil // Already exists
 	}
 
-	namespaceContent := fmt.Sprintf(`apiVersion: v1
-kind: Namespace
-metadata:
-  name: %s
-  labels:
-    managed-by: shipyard
-    app: %s
-`, targetNamespace, g.config.App.Name)
-
-	err := os.WriteFile(namespacePath, []byte(namespaceContent), 0644)
-	if err != nil {
-		return fmt.Errorf("failed to create namespace file: %w", err)
-	}
-
-	return nil
+	return writeManifest(namespacePath, &corev1.Namespace{
+		TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "Namespace"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:   targetNamespace,
+			Labels: map[string]string{"managed-by": "shipyard", "app": g.config.App.Name},
+		},
+	})
 }

@@ -31,7 +31,7 @@ func TestApplyDoesNotUndoThePipeline(t *testing.T) {
 	for running, wantError := range map[string]bool{"blog:1": false, "blog:2": true} {
 		c := &Client{dynamicClient: dynamicfake.NewSimpleDynamicClient(scheme.Scheme, imageDeployment(running, "2", 1))}
 		c.ExpectImage("blog:1")
-		err := c.applyYAMLDocument([]byte(manifest))
+		err := c.applyYAML([]byte(manifest))
 		if (err != nil) != wantError || (wantError && !strings.Contains(err.Error(), "blog:2")) {
 			t.Errorf("%s running: %v", running, err)
 		}

@@ -165,7 +165,8 @@ health:
 
 **Default Behavior:**
 
-Without a `path`, Shipyard only checks that `app.port` accepts connections:
+Without a `path`, Shipyard only checks that the port accepts connections. The other fields are optional too:
+- Port: `app.port`
 - Liveness: after 30s, every 10s
 - Readiness: after 5s, every 5s
 

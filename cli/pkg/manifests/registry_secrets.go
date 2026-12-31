@@ -1,38 +1,16 @@
 package manifests
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
-	"text/template"
 
 	"github.com/shipyard/cli/pkg/registry"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
-
-const registrySecretTemplate = `apiVersion: v1
-kind: Secret
-metadata:
-  name: {{ .SecretName }}
-  namespace: {{ .Namespace }}
-  labels:
-    app: {{ .AppName }}
-    managed-by: shipyard
-type: kubernetes.io/dockerconfigjson
-data:
-  .dockerconfigjson: {{ .DockerConfigJSON }}
-`
-
-// RegistrySecretData represents data for generating registry secrets
-type RegistrySecretData struct {
-	SecretName       string
-	Namespace        string
-	AppName          string
-	DockerConfigJSON string
-}
 
 // GenerateRegistrySecrets generates Kubernetes secrets for container registries with interactive or auto selection
 func (g *Generator) GenerateRegistrySecrets(appDir string) ([]string, error) {
@@ -99,29 +77,12 @@ func (g *Generator) generateSingleRegistrySecret(appDir string, selectedRegistry
 		return "", fmt.Errorf("failed to marshal docker config: %w", err)
 	}
 
-	// Base64 encode for Kubernetes secret
-	dockerConfigB64 := base64.StdEncoding.EncodeToString(dockerConfigBytes)
-
 	// Generate unique secret name
 	var secretName string
 	if index == 0 {
 		secretName = fmt.Sprintf("%s-registry-secret", g.config.App.GetDNSName())
 	} else {
 		secretName = fmt.Sprintf("%s-registry-secret-%d", g.config.App.GetDNSName(), index+1)
-	}
-
-	// Create secret data
-	secretData := RegistrySecretData{
-		SecretName:       secretName,
-		Namespace:        g.config.App.GetNamespace(),
-		AppName:          g.config.App.GetDNSName(),
-		DockerConfigJSON: dockerConfigB64,
-	}
-
-	// Parse template
-	tmpl, err := template.New("registry-secret").Parse(registrySecretTemplate)
-	if err != nil {
-		return "", fmt.Errorf("failed to parse registry secret template: %w", err)
 	}
 
 	// Create secret file with unique name
@@ -132,17 +93,10 @@ func (g *Generator) generateSingleRegistrySecret(appDir string, selectedRegistry
 		fileName = fmt.Sprintf("registry-secret-%d.yaml", index+1)
 	}
 
-	filePath := filepath.Join(appDir, fileName)
-	file, err := os.Create(filePath)
-	if err != nil {
-		return "", fmt.Errorf("failed to create registry secret file %s: %w", filePath, err)
-	}
-	defer file.Close()
-
-	// Execute template
-	if err := tmpl.Execute(file, secretData); err != nil {
-		return "", fmt.Errorf("failed to execute registry secret template: %w", err)
-	}
-
-	return secretName, nil
+	return secretName, writeManifest(filepath.Join(appDir, fileName), &corev1.Secret{
+		TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Secret"},
+		ObjectMeta: g.meta(secretName),
+		Type:       corev1.SecretTypeDockerConfigJson,
+		Data:       map[string][]byte{corev1.DockerConfigJsonKey: dockerConfigBytes},
+	})
 }

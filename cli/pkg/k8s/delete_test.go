@@ -343,7 +343,7 @@ func TestApplyDoesNotChangeAnExistingNamespace(t *testing.T) {
 	existing.Labels = map[string]string{"owner": "ops"}
 	c := deleteClient("default", existing)
 	manifest := "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: team\n  labels:\n    managed-by: shipyard\n"
-	if err := c.applyYAMLDocument([]byte(manifest)); err != nil {
+	if err := c.applyYAML([]byte(manifest)); err != nil {
 		t.Fatal(err)
 	}
 	got, err := c.dynamicClient.Resource(namespaceResource).Get(context.TODO(), "team", metav1.GetOptions{})

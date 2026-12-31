@@ -1,8 +1,12 @@
 package k8s
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"io/ioutil"
 	"os"
 	"path/filepath"
@@ -14,10 +18,10 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/apimachinery/pkg/runtime/serializer/yaml"
+	"k8s.io/apimachinery/pkg/util/yaml"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -174,63 +178,92 @@ func (c *Client) applyManifestsFromDir(dir string) error {
 	return nil
 }
 
-// applyManifest applies a single YAML manifest file
+// applyManifest applies the objects of a YAML file
 func (c *Client) applyManifest(filename string) error {
 	data, err := ioutil.ReadFile(filename)
 	if err != nil {
 		return fmt.Errorf("failed to read manifest file: %w", err)
 	}
+	return c.applyYAML(data)
+}
 
-	// Handle multiple documents in one file
-	documents := strings.Split(string(data), "---")
-
-	for _, doc := range documents {
-		doc = strings.TrimSpace(doc)
-		if doc == "" {
-			continue
+func (c *Client) applyYAML(data []byte) error {
+	var objects []*unstructured.Unstructured
+	var autoscaler *unstructured.Unstructured
+	documents := yaml.NewYAMLReader(bufio.NewReader(bytes.NewReader(data)))
+	for {
+		document, err := documents.Read()
+		if errors.Is(err, io.EOF) {
+			break
 		}
-
-		if err := c.applyYAMLDocument([]byte(doc)); err != nil {
-			return fmt.Errorf("failed to apply document: %w", err)
+		if err != nil {
+			return fmt.Errorf("failed to read YAML: %w", err)
+		}
+		content, err := yaml.ToJSON(document)
+		if err != nil {
+			return fmt.Errorf("failed to decode YAML: %w", err)
+		}
+		if string(content) == "null" {
+			continue // nothing, or only comments
+		}
+		object := &unstructured.Unstructured{}
+		if err := object.UnmarshalJSON(content); err != nil {
+			return fmt.Errorf("failed to decode YAML: %w", err)
+		}
+		if object.GetKind() == "HorizontalPodAutoscaler" {
+			autoscaler = object
+		}
+		objects = append(objects, object)
+	}
+	for _, object := range objects {
+		if err := c.applyObject(object, autoscaler); err != nil {
+			return fmt.Errorf("failed to apply %s %s: %w", object.GetKind(), object.GetName(), err)
+		}
+		if object.GetKind() == "Deployment" && autoscaler == nil {
+			if err := c.InNamespace(object.GetNamespace()).stopScaling(object.GetName()); err != nil {
+				return err
+			}
 		}
 	}
-
 	return nil
 }
 
-// applyYAMLDocument applies a single YAML document
-func (c *Client) applyYAMLDocument(data []byte) error {
-	// Decode YAML to unstructured object
-	decoder := yaml.NewDecodingSerializer(unstructured.UnstructuredJSONScheme)
-	obj := &unstructured.Unstructured{}
-
-	if _, _, err := decoder.Decode(data, nil, obj); err != nil {
-		return fmt.Errorf("failed to decode YAML: %w", err)
+// stopScaling removes the autoscaler of an earlier deploy: it would go on changing the number of
+// replicas. Without the label of Shipyard, someone else may have created it.
+func (c *Client) stopScaling(name string) error {
+	autoscaler, err := c.dynamicClient.Resource(hpaResource).Namespace(c.namespace).Get(
+		context.TODO(), name+"-hpa", metav1.GetOptions{})
+	if k8serrors.IsNotFound(err) {
+		return nil
 	}
-
-	// Set namespace if not specified (except for cluster-scoped resources like Namespace)
-	if obj.GetNamespace() == "" && obj.GetKind() != "Namespace" {
-		obj.SetNamespace(c.namespace)
+	if err == nil && autoscaler.GetLabels()["managed-by"] != "shipyard" {
+		fmt.Printf("⚠️  Autoscaler %s-hpa stays, because it has no Shipyard label. If you do not want it: kubectl delete hpa %s-hpa -n %s\n",
+			name, name, c.namespace)
+		return nil
 	}
-
-	// Use kubectl-like apply logic: create or update
-	gvr, err := c.getGVRForObject(obj)
-	if err != nil {
-		return fmt.Errorf("failed to get GVR: %w", err)
+	if err == nil {
+		err = c.deleteAutoscaler(name)
 	}
+	if k8serrors.IsForbidden(err) {
+		fmt.Printf("⚠️  Cannot check that the autoscaler of an earlier deploy is gone: %v\n", err)
+		return nil
+	}
+	return err
+}
 
-	// Determine if resource is cluster-scoped or namespaced
-	var resourceClient dynamic.ResourceInterface
-	if obj.GetKind() == "Namespace" {
-		// Cluster-scoped resource
-		resourceClient = c.dynamicClient.Resource(gvr)
-	} else {
-		// Namespaced resource
+// applyObject creates an object, or replaces it. autoscaler is the one of a Deployment, or nil.
+func (c *Client) applyObject(obj, autoscaler *unstructured.Unstructured) error {
+	gvr, _ := meta.UnsafeGuessKindToResource(obj.GroupVersionKind())
+	var resourceClient dynamic.ResourceInterface = c.dynamicClient.Resource(gvr)
+	if obj.GetKind() != "Namespace" {
+		if obj.GetNamespace() == "" {
+			obj.SetNamespace(c.namespace)
+		}
 		resourceClient = c.dynamicClient.Resource(gvr).Namespace(obj.GetNamespace())
 	}
 
-	// Create or update. The cluster can change the resource between our read and our write,
-	// for example during a rollout: read it again and retry then.
+	// The cluster can change the resource between our read and our write, for example during a
+	// rollout: read it again and retry then.
 	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
 		existing, err := resourceClient.Get(context.TODO(), obj.GetName(), metav1.GetOptions{})
 		if k8serrors.IsNotFound(err) {
@@ -246,10 +279,39 @@ func (c *Client) applyYAMLDocument(data []byte) error {
 		if err := c.checkExpectedImage(existing); err != nil {
 			return err
 		}
+		if obj.GetKind() == "Deployment" && autoscaler != nil {
+			if err := keepReplicas(obj, existing, autoscaler); err != nil {
+				return err
+			}
+		}
 		obj.SetResourceVersion(existing.GetResourceVersion())
 		_, err = resourceClient.Update(context.TODO(), obj, metav1.UpdateOptions{})
 		return err
 	})
+}
+
+// keepReplicas keeps the number of replicas that the autoscaler chose, within its new limits: a
+// deploy during a peak must not bring the app back to its minimum.
+func keepReplicas(obj, existing, autoscaler *unstructured.Unstructured) error {
+	replicas, _, err := unstructured.NestedInt64(existing.Object, "spec", "replicas")
+	if err != nil {
+		return err
+	}
+	min, _, err := unstructured.NestedInt64(autoscaler.Object, "spec", "minReplicas")
+	if err != nil {
+		return err
+	}
+	max, _, err := unstructured.NestedInt64(autoscaler.Object, "spec", "maxReplicas")
+	if err != nil {
+		return err
+	}
+	if replicas < min {
+		replicas = min
+	}
+	if replicas > max {
+		replicas = max
+	}
+	return unstructured.SetNestedField(obj.Object, replicas, "spec", "replicas")
 }
 
 // loadKubeConfig loads the Kubernetes configuration
@@ -270,46 +332,6 @@ func loadKubeConfig() (*rest.Config, error) {
 	}
 
 	return clientcmd.BuildConfigFromFlags("", kubeconfig)
-}
-
-// getGVRForObject determines the GroupVersionResource for a Kubernetes object
-func (c *Client) getGVRForObject(obj *unstructured.Unstructured) (schema.GroupVersionResource, error) {
-	gvk := obj.GroupVersionKind()
-
-	// Map common resources - in a real implementation, you'd use discovery client
-	resourceMap := map[string]string{
-		"Deployment":              "deployments",
-		"Service":                 "services",
-		"Secret":                  "secrets",
-		"ConfigMap":               "configmaps",
-		"Ingress":                 "ingresses",
-		"HorizontalPodAutoscaler": "horizontalpodautoscalers",
-		"Namespace":               "namespaces",
-	}
-
-	resource, ok := resourceMap[gvk.Kind]
-	if !ok {
-		return schema.GroupVersionResource{}, fmt.Errorf("unsupported resource kind: %s", gvk.Kind)
-	}
-
-	// Handle different API groups
-	var group string
-	switch gvk.Kind {
-	case "Deployment":
-		group = "apps"
-	case "Service", "Secret", "ConfigMap", "Namespace":
-		group = ""
-	case "Ingress":
-		group = "networking.k8s.io"
-	case "HorizontalPodAutoscaler":
-		group = "autoscaling"
-	}
-
-	return schema.GroupVersionResource{
-		Group:    group,
-		Version:  gvk.Version,
-		Resource: resource,
-	}, nil
 }
 
 // Monitoring and Metrics Methods

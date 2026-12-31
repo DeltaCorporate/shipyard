@@ -1,51 +1,33 @@
 package manifests
 
 import (
-	"fmt"
-	"os"
 	"path/filepath"
-	"text/template"
-)
 
-const serviceTemplate = `apiVersion: v1
-kind: Service
-metadata:
-  name: {{ .App.GetDNSName }}
-  namespace: {{ .App.GetNamespace }}
-  labels:
-    app: {{ .App.GetDNSName }}
-    managed-by: shipyard
-spec:
-  type: {{ if .Service.Type }}{{ .Service.Type }}{{ else }}ClusterIP{{ end }}
-  ports:
-  - port: {{ .App.Port }}
-    targetPort: {{ .App.Port }}
-    protocol: TCP
-    name: http
-    {{- if and .Service.ExternalPort (eq .Service.Type "NodePort") }}
-    nodePort: {{ .Service.ExternalPort }}
-    {{- end }}
-  selector:
-    app: {{ .App.GetDNSName }}
-`
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
+)
 
 // generateService creates the service.yaml file for an application
 func (g *Generator) generateService(appDir string) error {
-	tmpl, err := template.New("service").Parse(serviceTemplate)
-	if err != nil {
-		return fmt.Errorf("failed to parse service template: %w", err)
+	name, port := g.config.App.GetDNSName(), g.config.App.Port
+	serviceType := corev1.ServiceType(g.config.Service.Type)
+	if serviceType == "" {
+		serviceType = corev1.ServiceTypeClusterIP
 	}
-
-	filePath := filepath.Join(appDir, "service.yaml")
-	file, err := os.Create(filePath)
-	if err != nil {
-		return fmt.Errorf("failed to create service file %s: %w", filePath, err)
+	servicePort := corev1.ServicePort{
+		Name: "http", Protocol: corev1.ProtocolTCP, Port: int32(port), TargetPort: intstr.FromInt(port),
 	}
-	defer file.Close()
-
-	if err := tmpl.Execute(file, g.config); err != nil {
-		return fmt.Errorf("failed to execute service template: %w", err)
+	if serviceType == corev1.ServiceTypeNodePort {
+		servicePort.NodePort = int32(g.config.Service.ExternalPort)
 	}
-
-	return nil
+	return writeManifest(filepath.Join(appDir, "service.yaml"), &corev1.Service{
+		TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Service"},
+		ObjectMeta: g.meta(name),
+		Spec: corev1.ServiceSpec{
+			Type:     serviceType,
+			Ports:    []corev1.ServicePort{servicePort},
+			Selector: map[string]string{"app": name},
+		},
+	})
 }

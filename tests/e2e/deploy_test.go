@@ -370,3 +370,29 @@ func TestDeployRefusesAnInvalidFile(t *testing.T) {
 		t.Error("the deploy started anyway")
 	}
 }
+
+func TestDeployKeepsValuesAndReplicas(t *testing.T) {
+	t.Parallel()
+	u := newUser(t)
+	name := unique("e2e-values")
+	cleanNamespaces(t, name)
+	value := "say \"hi\"\n---\nkind: Secret"
+	config := strings.Replace(whoami(name, imageV1, 80, ""), "env:\n", fmt.Sprintf("env:\n  MESSAGE: %q\n", value), 1)
+	dir := u.app(name, config)
+	u.mustDeploy(dir)
+	got, err := kubectl("-n", name, "get", "deployment", name, "-o",
+		"jsonpath={.spec.template.spec.containers[0].env[?(@.name=='MESSAGE')].value}")
+	if err != nil || strings.TrimSpace(got) != value {
+		t.Errorf("got %q (%v), want %q", got, err, value)
+	}
+
+	// As the autoscaler does during a peak
+	if _, err := kubectl("-n", name, "scale", "deployment", name, "--replicas=3"); err != nil {
+		t.Fatal(err)
+	}
+	u.mustDeploy(dir)
+	got, err = kubectl("-n", name, "get", "deployment", name, "-o", "jsonpath={.spec.replicas}")
+	if err != nil || got != "3" {
+		t.Errorf("got %s replicas (%v), want 3", got, err)
+	}
+}
