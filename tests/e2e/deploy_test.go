@@ -56,30 +56,58 @@ func TestIngressControl(t *testing.T) {
 func TestTwoAppsOnOneDomain(t *testing.T) {
 	t.Parallel()
 	u := newUser(t)
-	shop, blog := unique("e2e-shop"), unique("e2e-blog")
-	cleanNamespaces(t, shop, blog)
+	shop, blog, team := unique("e2e-shop"), unique("e2e-blog"), unique("e2e-blog-team")
+	cleanNamespaces(t, shop, blog, team)
 	domain := unique("pair") + ".test"
-	t.Cleanup(func() {
-		_, _ = kubectl("-n", "default", "delete", "ingress", domain+"-ingress", "--ignore-not-found")
-		_, _ = kubectl("-n", "default", "delete", "service", shop+"-proxy", blog+"-proxy", "--ignore-not-found")
-	})
+	shopConfig := whoami(shop, imageV1, 8081, "domains: [shop."+domain+"]\n")
+	blogConfig := whoami(blog, imageV1, 8082, "domains: [blog."+domain+"]\n")
+	bothAnswer := func() {
+		t.Helper()
+		check(t, expectServedBy("shop."+domain, shop))
+		check(t, expectServedBy("blog."+domain, blog))
+	}
 
-	u.mustDeploy(u.app(shop, whoami(shop, imageV1, 8081, "domains: [shop."+domain+"]\n")))
-	knownBug(t, "SHIP-8", "answered 404", expectServedBy("shop."+domain, shop))
+	shopDir := u.app(shop, shopConfig)
+	u.mustDeploy(shopDir)
+	check(t, expectServedBy("shop."+domain, shop))
+	blogDir := u.app(blog, blogConfig)
+	u.mustDeploy(blogDir)
+	bothAnswer()
+	u.mustDeploy(shopDir)
+	bothAnswer()
 
-	u.mustDeploy(u.app(blog, whoami(blog, imageV1, 8082, "domains: [blog."+domain+"]\n")))
-	knownBug(t, "SHIP-8", "answered 404", expectServedBy("blog."+domain, blog))
-	knownBug(t, "SHIP-8", "answered 404", expectServedBy("shop."+domain, shop))
+	// The domain follows an app that changes namespace.
+	u.app(blog, strings.Replace(blogConfig, "app:\n", "app:\n  namespace: "+team+"\n", 1))
+	u.mustDeploy(blogDir)
+	bothAnswer()
+	check(t, expectHosts(blog, ""))
+	check(t, expectHosts(team, "blog."+domain))
 
-	// Deleting one app leaves the route of the other.
 	if _, err := u.shipyard(u.home, 3*time.Minute, "delete", blog, "--force"); err != nil {
 		t.Fatal(err)
 	}
-	hosts, err := kubectl("get", "ingress", "-A", "-o", "jsonpath={.items[*].spec.rules[*].host}")
-	check(t, err)
-	if strings.Contains(hosts, "blog."+domain) || !strings.Contains(hosts, "shop."+domain) {
-		t.Errorf("hosts after the delete: %s", hosts)
+	check(t, expectHosts(team, ""))
+	check(t, expectServedBy("shop."+domain, shop))
+
+	// Without any domain left, the ingress goes away.
+	u.app(shop, whoami(shop, imageV1, 8081, ""))
+	if _, err := u.shipyard(shopDir, time.Minute, "domain", "remove", "shop."+domain); err != nil {
+		t.Fatal(err)
 	}
+	u.mustDeploy(shopDir)
+	check(t, expectHosts(shop, ""))
+}
+
+// expectHosts checks the hosts of the ingresses of a namespace, separated by spaces.
+func expectHosts(namespace, want string) error {
+	got, err := kubectl("-n", namespace, "get", "ingress", "-o", "jsonpath={.items[*].spec.rules[*].host}")
+	if err != nil {
+		return err
+	}
+	if got != want {
+		return fmt.Errorf("ingress hosts in namespace %s: got %q, want %q", namespace, got, want)
+	}
+	return nil
 }
 
 func TestRedeployAndRollback(t *testing.T) {

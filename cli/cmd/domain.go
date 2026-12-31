@@ -90,10 +90,8 @@ func runDomainAdd(hostname string) error {
 	fmt.Printf("✅ Added domain: %s → %s\n", hostname, config.App.Name)
 	fmt.Printf("💾 Saved to database\n")
 
-	// Regenerate all ingress files
-	fmt.Println("🌐 Regenerating ingress configuration...")
 	generator := manifests.NewGenerator(config)
-	if err := generator.GenerateIngressFromDatabase(); err != nil {
+	if err := generator.GenerateIngress(); err != nil {
 		return fmt.Errorf("failed to regenerate ingress: %w", err)
 	}
 
@@ -136,7 +134,7 @@ func runDomainList() error {
 	}
 
 	for baseDomain, domainList := range domainGroups {
-		fmt.Printf("🌐 %s (Ingress: manifests/shared/%s.yaml)\n", baseDomain, baseDomain)
+		fmt.Printf("🌐 %s\n", baseDomain)
 		for _, domain := range domainList {
 			sslStatus := "✅"
 			if !domain.SSLEnabled {
@@ -144,7 +142,7 @@ func runDomainList() error {
 			}
 			fmt.Printf("   ├─ https://%s %s\n", domain.Hostname, sslStatus)
 		}
-		fmt.Printf("   └─ SSL: %s-tls (wildcard)\n\n", baseDomain)
+		fmt.Println()
 	}
 
 	return nil
@@ -172,16 +170,9 @@ func runDomainRemove(hostname string) error {
 	fmt.Printf("✅ Removed domain: %s from %s\n", hostname, config.App.Name)
 	fmt.Printf("💾 Updated database\n")
 
-	// Regenerate all ingress files
-	fmt.Println("🌐 Regenerating ingress configuration...")
 	generator := manifests.NewGenerator(config)
-	if err := generator.GenerateIngressFromDatabase(); err != nil {
+	if err := generator.GenerateIngress(); err != nil {
 		return fmt.Errorf("failed to regenerate ingress: %w", err)
-	}
-
-	// Cleanup orphaned ingress files
-	if err := generator.CleanupIngressFiles(); err != nil {
-		fmt.Printf("⚠️  Warning: failed to cleanup ingress files: %v\n", err)
 	}
 
 	fmt.Printf("🚀 To apply changes to cluster, run: shipyard deploy\n")

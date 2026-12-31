@@ -318,7 +318,7 @@ func deleteLocalFiles(appName, manifestDir, namespace string, namespaceGone bool
 		return fmt.Errorf("failed to get domains for app %s: %w", appName, err)
 	}
 	for _, domain := range appDomains {
-		// The next deploy of another app of this base domain writes the file again.
+		// Older versions wrote one ingress per base domain. It is no longer used.
 		files = append(files, filepath.Join(sharedDir, domain.BaseDomain+".yaml"))
 	}
 

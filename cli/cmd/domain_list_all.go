@@ -47,7 +47,7 @@ func runDomainListAll() error {
 	fmt.Printf("📋 All Domains Overview:\n\n")
 
 	for _, group := range domainGroups {
-		fmt.Printf("🌐 %s (Ingress: manifests/shared/%s.yaml)\n", group.BaseDomain, group.BaseDomain)
+		fmt.Printf("🌐 %s\n", group.BaseDomain)
 
 		w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
 		fmt.Fprintf(w, "   Hostname\tApp\tSSL\tCreated\n")
@@ -65,7 +65,7 @@ func runDomainListAll() error {
 		}
 
 		w.Flush()
-		fmt.Printf("   └─ SSL Certificate: %s-tls (wildcard)\n\n", group.BaseDomain)
+		fmt.Println()
 	}
 
 	// Summary statistics

@@ -5,16 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
-	networkingv1 "k8s.io/api/networking/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/client-go/util/retry"
 )
 
 const (
@@ -26,13 +23,14 @@ const (
 
 var (
 	hpaResource        = schema.GroupVersionResource{Group: "autoscaling", Version: "v2", Resource: "horizontalpodautoscalers"}
+	ingressResource    = schema.GroupVersionResource{Group: "networking.k8s.io", Version: "v1", Resource: "ingresses"}
 	deploymentResource = schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "deployments"}
 	namespaceResource  = schema.GroupVersionResource{Version: "v1", Resource: "namespaces"}
 
 	// appResources are the kinds that Shipyard creates for an app.
 	appResources = []schema.GroupVersionResource{
 		hpaResource,
-		{Group: "networking.k8s.io", Version: "v1", Resource: "ingresses"},
+		ingressResource,
 		deploymentResource,
 		{Version: "v1", Resource: "services"},
 		{Version: "v1", Resource: "secrets"},
@@ -188,136 +186,6 @@ func (c *Client) deleteOldRegistrySecrets(appName, name string) error {
 		}
 	}
 	return nil
-}
-
-// DeleteSharedRoutes removes an app from the ingresses that the apps of a base domain share.
-// The routes of the other apps stay, and so do those of an app with the same name elsewhere.
-func (c *Client) DeleteSharedRoutes(appName, name string) error {
-	elsewhere, err := c.runsElsewhere(name)
-	if err != nil {
-		return err
-	}
-	namespaces := []string{metav1.NamespaceDefault}
-	if c.namespace != metav1.NamespaceDefault {
-		namespaces = append(namespaces, c.namespace)
-	}
-
-	for _, namespace := range namespaces {
-		err := c.deleteSharedRoutesIn(namespace, appName, name, elsewhere)
-		if k8serrors.IsForbidden(err) && namespace != c.namespace {
-			fmt.Printf("⚠️  You cannot access namespace %s: what older versions of Shipyard put there for %s stays\n", namespace, appName)
-			continue
-		}
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (c *Client) deleteSharedRoutesIn(namespace, appName, name string, elsewhere bool) error {
-	proxy := appName + "-proxy"
-	services := c.clientset.CoreV1().Services(namespace)
-	service, err := services.Get(context.TODO(), proxy, metav1.GetOptions{})
-	found := err == nil && service.Labels["managed-by"] == "shipyard" && service.Labels["proxy-for"] == appName
-	if err != nil && !k8serrors.IsNotFound(err) {
-		return fmt.Errorf("failed to read service %s: %w", proxy, err)
-	}
-	// externalName is <app>.<namespace>.svc.cluster.local
-	if elsewhere && !(found && strings.HasPrefix(service.Spec.ExternalName, name+"."+c.namespace+".")) {
-		return nil
-	}
-
-	ingresses, err := c.clientset.NetworkingV1().Ingresses(namespace).List(
-		context.TODO(), metav1.ListOptions{LabelSelector: managedBySelector + ",base-domain"})
-	if err != nil {
-		return fmt.Errorf("failed to list ingresses in namespace %s: %w", namespace, err)
-	}
-	for _, ingress := range ingresses.Items {
-		if err := c.deleteRoutes(namespace, ingress.Name, proxy); err != nil {
-			return fmt.Errorf("failed to remove the routes of %s from ingress %s: %w", appName, ingress.Name, err)
-		}
-	}
-
-	if !found {
-		return nil
-	}
-	err = services.Delete(context.TODO(), proxy, metav1.DeleteOptions{})
-	if err != nil && !k8serrors.IsNotFound(err) {
-		return fmt.Errorf("failed to delete service %s: %w", proxy, err)
-	}
-	return nil
-}
-
-func (c *Client) deleteRoutes(namespace, ingressName, proxy string) error {
-	ingresses := c.clientset.NetworkingV1().Ingresses(namespace)
-	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
-		ingress, err := ingresses.Get(context.TODO(), ingressName, metav1.GetOptions{})
-		if k8serrors.IsNotFound(err) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if !removeBackend(ingress, proxy) {
-			return nil
-		}
-		if len(ingress.Spec.Rules) == 0 {
-			err = ingresses.Delete(context.TODO(), ingressName, metav1.DeleteOptions{})
-			if k8serrors.IsNotFound(err) {
-				return nil
-			}
-			return err
-		}
-		_, err = ingresses.Update(context.TODO(), ingress, metav1.UpdateOptions{})
-		return err
-	})
-}
-
-// removeBackend removes the rules that lead to a service, and the TLS hosts left without any
-// rule. It reports whether something changed.
-func removeBackend(ingress *networkingv1.Ingress, service string) bool {
-	changed := false
-	hosts := map[string]bool{}
-	var rules []networkingv1.IngressRule
-	for _, rule := range ingress.Spec.Rules {
-		if rule.HTTP != nil {
-			var paths []networkingv1.HTTPIngressPath
-			for _, path := range rule.HTTP.Paths {
-				if path.Backend.Service != nil && path.Backend.Service.Name == service {
-					changed = true
-					continue
-				}
-				paths = append(paths, path)
-			}
-			if len(paths) == 0 {
-				continue
-			}
-			rule.HTTP.Paths = paths
-		}
-		hosts[rule.Host] = true
-		rules = append(rules, rule)
-	}
-	if !changed {
-		return false
-	}
-	ingress.Spec.Rules = rules
-
-	var tls []networkingv1.IngressTLS
-	for _, entry := range ingress.Spec.TLS {
-		var kept []string
-		for _, host := range entry.Hosts {
-			if hosts[host] {
-				kept = append(kept, host)
-			}
-		}
-		if len(kept) > 0 {
-			entry.Hosts = kept
-			tls = append(tls, entry)
-		}
-	}
-	ingress.Spec.TLS = tls
-	return true
 }
 
 // DeleteAppNamespace deletes the namespace of this client when Shipyard created it for this

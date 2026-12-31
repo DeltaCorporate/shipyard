@@ -42,9 +42,7 @@ health:                     # Optional: Health check configuration
     periodSeconds: number
 
 domains:                    # Optional: Custom domains
-  - hostname: string
-    path: string            # Optional
-    ssl_enabled: boolean    # Optional
+  - string
 ```
 
 ## Application Settings
@@ -251,10 +249,8 @@ Configure custom domains for your application:
 
 ```yaml
 domains:
-  - hostname: app.example.com
-  - hostname: api.example.com
-    path: /api
-    ssl_enabled: true
+  - app.example.com
+  - api.example.com
 ```
 
 **Fields:**
@@ -264,7 +260,7 @@ domains:
 
 **Domain features:**
 - Automatic SSL certificates via Let's Encrypt
-- Consolidated ingress per base domain
+- One ingress per app, in the namespace of the app
 - Path-based routing support
 
 ## Complete Example
@@ -302,10 +298,9 @@ scaling:
 
 # Custom domains
 domains:
-  - hostname: app.company.com
-  - hostname: www.company.com  
-  - hostname: api.company.com
-    path: /api/v1
+  - app.company.com
+  - www.company.com
+  - api.company.com
 ```
 
 ## Variables
