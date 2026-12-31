@@ -348,7 +348,7 @@ REDIS_URL=redis://redis:6379/0
 #### 3.1.2 Stack Technique
 
 **Backend :**
-- **Langage** : Go 1.21+
+- **Langage** : Go 1.27+
 - **Framework** : Gin ou Fiber
 - **ORM** : GORM ou sqlx
 - **Database** : PostgreSQL 15+

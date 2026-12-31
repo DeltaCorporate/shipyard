@@ -1,0 +1,40 @@
+name: Vulnerabilities
+
+# New advisories come out every week. They must not stop an unrelated pull request, so this
+# runs when the dependencies change, and once a week.
+on:
+  pull_request:
+    paths: [ '**/go.mod', '**/go.sum', .github/workflows/vulnerabilities.yml ]
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: ${{ matrix.module }} (${{ matrix.goos }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { module: cli, goos: linux }
+          - { module: cli, goos: darwin }
+          - { module: cli, goos: windows }
+          - { module: api, goos: linux }
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: '**/go.sum'
+
+      - name: Look for known vulnerabilities
+        working-directory: ${{ matrix.module }}
+        run: |
+          go run -exec "env GOOS=${{ matrix.goos }}" golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...

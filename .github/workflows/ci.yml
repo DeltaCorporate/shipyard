@@ -16,9 +16,9 @@ jobs:
   #       uses: actions/checkout@v4
   #
   #     - name: Setup Go
-  #       uses: actions/setup-go@v4
+  #       uses: actions/setup-go@v5
   #       with:
-  #         go-version: '1.21'
+  #         go-version-file: cli/go.mod
   #
   #     - name: Run golangci-lint
   #       uses: golangci/golangci-lint-action@v3
@@ -35,9 +35,9 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Go
-        uses: actions/setup-go@v4
+        uses: actions/setup-go@v5
         with:
-          go-version: '1.21'
+          go-version-file: cli/go.mod
 
       - name: Cache Go modules
         uses: actions/cache@v3
@@ -83,9 +83,9 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Go
-        uses: actions/setup-go@v4
+        uses: actions/setup-go@v5
         with:
-          go-version: '1.21'
+          go-version-file: cli/go.mod
 
       - name: Cache Go modules
         uses: actions/cache@v3
@@ -129,9 +129,9 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Go
-        uses: actions/setup-go@v4
+        uses: actions/setup-go@v5
         with:
-          go-version: '1.21'
+          go-version-file: cli/go.mod
           cache-dependency-path: '**/go.sum'
 
       - name: Start k3s
@@ -158,9 +158,9 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Go
-        uses: actions/setup-go@v4
+        uses: actions/setup-go@v5
         with:
-          go-version: '1.21'
+          go-version-file: cli/go.mod
           cache-dependency-path: '**/go.sum'
 
       - name: Deploy with v0.0.57, then with this version
@@ -226,9 +226,9 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Go
-        uses: actions/setup-go@v4
+        uses: actions/setup-go@v5
         with:
-          go-version: '1.21'
+          go-version-file: cli/go.mod
 
       - name: Build CLI
         working-directory: cli
