@@ -22,7 +22,7 @@ This is the fastest way to get started with Shipyard, including a complete Kuber
 #### macOS & Linux
 
 ```bash
-curl -sSL https://github.com/CodeAlchemyFr/shipyard/releases/latest/download/install.sh | bash
+curl -sSL https://github.com/DeltaCorporate/shipyard/releases/latest/download/install.sh | bash
 ```
 
 **What gets installed:**
@@ -33,7 +33,7 @@ curl -sSL https://github.com/CodeAlchemyFr/shipyard/releases/latest/download/ins
 #### Windows (PowerShell)
 
 ```powershell
-Invoke-WebRequest -Uri "https://github.com/CodeAlchemyFr/shipyard/releases/latest/download/install.ps1" -OutFile "install.ps1"; .\install.ps1
+Invoke-WebRequest -Uri "https://github.com/DeltaCorporate/shipyard/releases/latest/download/install.ps1" -OutFile "install.ps1"; .\install.ps1
 ```
 
 **Requirements for Windows:** Docker Desktop must be installed and running.
@@ -44,10 +44,10 @@ If you already have a Kubernetes cluster configured:
 
 ```bash
 # macOS & Linux
-INSTALL_K3S=false curl -sSL https://github.com/CodeAlchemyFr/shipyard/releases/latest/download/install.sh | bash
+curl -sSL https://github.com/DeltaCorporate/shipyard/releases/latest/download/install.sh | INSTALL_K3S=false bash
 
 # Windows PowerShell
-$env:INSTALL_K3S="false"; Invoke-WebRequest -Uri "https://github.com/CodeAlchemyFr/shipyard/releases/latest/download/install.ps1" -OutFile "install.ps1"; .\install.ps1
+$env:INSTALL_K3S="false"; Invoke-WebRequest -Uri "https://github.com/DeltaCorporate/shipyard/releases/latest/download/install.ps1" -OutFile "install.ps1"; .\install.ps1
 ```
 
 ### Package Managers
@@ -64,7 +64,7 @@ For now, use the [Quick Install](#quick-install-recommended) method above.
 
 #### 1. Download Binary
 
-Download the appropriate binary for your platform from [GitHub Releases](https://github.com/CodeAlchemyFr/shipyard/releases/latest):
+Download the appropriate binary for your platform from [GitHub Releases](https://github.com/DeltaCorporate/shipyard/releases/latest):
 
 | Platform | Architecture | Download |
 |----------|--------------|----------|
@@ -80,10 +80,10 @@ Download the appropriate binary for your platform from [GitHub Releases](https:/
 **macOS:**
 ```bash
 # MacBook Intel
-curl -L https://github.com/CodeAlchemyFr/shipyard/releases/latest/download/shipyard-darwin-amd64 -o shipyard
+curl -L https://github.com/DeltaCorporate/shipyard/releases/latest/download/shipyard-darwin-amd64 -o shipyard
 
 # MacBook Apple Silicon (M1/M2/M3)
-curl -L https://github.com/CodeAlchemyFr/shipyard/releases/latest/download/shipyard-darwin-arm64 -o shipyard
+curl -L https://github.com/DeltaCorporate/shipyard/releases/latest/download/shipyard-darwin-arm64 -o shipyard
 
 # Make executable and install
 chmod +x shipyard
@@ -93,10 +93,10 @@ sudo mv shipyard /usr/local/bin/
 **Linux:**
 ```bash
 # AMD64 (most common)
-curl -L https://github.com/CodeAlchemyFr/shipyard/releases/latest/download/shipyard-linux-amd64 -o shipyard
+curl -L https://github.com/DeltaCorporate/shipyard/releases/latest/download/shipyard-linux-amd64 -o shipyard
 
 # ARM64 (Raspberry Pi, ARM servers)
-curl -L https://github.com/CodeAlchemyFr/shipyard/releases/latest/download/shipyard-linux-arm64 -o shipyard
+curl -L https://github.com/DeltaCorporate/shipyard/releases/latest/download/shipyard-linux-arm64 -o shipyard
 
 # Make executable and install
 chmod +x shipyard
@@ -114,7 +114,7 @@ mv shipyard ~/.local/bin/
 # Download to user bin directory
 $installDir = "$env:USERPROFILE\bin"
 New-Item -ItemType Directory -Path $installDir -Force
-Invoke-WebRequest -Uri "https://github.com/CodeAlchemyFr/shipyard/releases/latest/download/shipyard-windows-amd64.exe" -OutFile "$installDir\shipyard.exe"
+Invoke-WebRequest -Uri "https://github.com/DeltaCorporate/shipyard/releases/latest/download/shipyard-windows-amd64.exe" -OutFile "$installDir\shipyard.exe"
 
 # Add to PATH (requires restart)
 [Environment]::SetEnvironmentVariable("PATH", "$env:PATH;$installDir", "User")
@@ -123,7 +123,7 @@ Invoke-WebRequest -Uri "https://github.com/CodeAlchemyFr/shipyard/releases/lates
 ### Build from Source
 
 ```bash
-git clone https://github.com/CodeAlchemyFr/shipyard.git
+git clone https://github.com/DeltaCorporate/shipyard.git
 cd shipyard/cli
 go build -o shipyard .
 sudo mv shipyard /usr/local/bin/

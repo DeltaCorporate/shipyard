@@ -3,11 +3,10 @@ package version
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -29,7 +28,7 @@ func NotifyIfUpdateAvailable(currentVersion string) {
 		return
 	}
 
-	latestVersion, err := getLatestVersionFromGitHub()
+	latestVersion, err := Latest(ReleasesURL)
 	if err != nil {
 		// Silently fail for version checks
 		return
@@ -59,45 +58,23 @@ func shouldCheckForUpdate() bool {
 	return time.Since(info.ModTime()) > 24*time.Hour
 }
 
-// getLatestVersionFromGitHub fetches the latest version from GitHub releases
-func getLatestVersionFromGitHub() (string, error) {
-	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Get("https://api.github.com/repos/CodeAlchemyFr/shipyard/releases/latest")
+// ReleasesURL is where the versions of Shipyard are published
+const ReleasesURL = "https://github.com/DeltaCorporate/shipyard/releases"
+
+// Latest returns the latest version. It follows the "latest" link to the page of that version:
+// the GitHub API allows only a few requests per hour.
+func Latest(releasesURL string) (string, error) {
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Get(releasesURL + "/latest")
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode != 200 {
-		return "", fmt.Errorf("GitHub API returned status: %d", resp.StatusCode)
+	page := resp.Request.URL.Path
+	if resp.StatusCode != http.StatusOK || path.Base(path.Dir(page)) != "tag" {
+		return "", fmt.Errorf("no version found at %s/latest: %s", releasesURL, resp.Status)
 	}
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", err
-	}
-
-	// Parse JSON response
-	var release struct {
-		TagName string `json:"tag_name"`
-	}
-
-	if err := json.Unmarshal(body, &release); err != nil {
-		// Fallback to simple string parsing if JSON fails
-		content := string(body)
-		start := strings.Index(content, `"tag_name":"`)
-		if start == -1 {
-			return "latest", nil
-		}
-		start += len(`"tag_name":"`)
-		end := strings.Index(content[start:], `"`)
-		if end == -1 {
-			return "latest", nil
-		}
-		return content[start : start+end], nil
-	}
-
-	return release.TagName, nil
+	return path.Base(page), nil
 }
 
 // getCheckFilePath returns the path to the version check file
@@ -188,5 +165,5 @@ func showUpdateNotification(currentVersion, latestVersion string) {
 	fmt.Printf("\n🎉 \033[32mNew Shipyard version available!\033[0m\n")
 	fmt.Printf("   Current: %s → Latest: \033[32m%s\033[0m\n", currentVersion, latestVersion)
 	fmt.Printf("   Run \033[36mshipyard upgrade\033[0m to update\n")
-	fmt.Printf("   Or: \033[36mcurl -sSL https://github.com/CodeAlchemyFr/shipyard/releases/latest/download/install.sh | bash\033[0m\n\n")
+	fmt.Printf("   Or: \033[36mcurl -sSL %s/latest/download/install.sh | INSTALL_K3S=false bash\033[0m\n\n", ReleasesURL)
 }

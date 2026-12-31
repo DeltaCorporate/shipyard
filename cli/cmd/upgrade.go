@@ -2,22 +2,30 @@ package cmd
 
 import (
 	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
+	versionpkg "github.com/shipyard/cli/pkg/version"
 	"github.com/spf13/cobra"
 )
 
 var (
 	forceUpgrade bool
 	skipConfirm  bool
-	internalMode bool
 )
 
 var upgradeCmd = &cobra.Command{
@@ -27,296 +35,155 @@ var upgradeCmd = &cobra.Command{
 
 This command will:
 - Download the latest version for your platform
+- Check it against the checksums of the release, and run it once
 - Replace the current binary
-- Verify the installation
 
 Examples:
   shipyard upgrade              # Upgrade with confirmation
-  shipyard upgrade --force      # Force upgrade without confirmation
-  shipyard upgrade --yes        # Skip confirmation prompt`,
-	Run: func(cmd *cobra.Command, args []string) {
-		runUpgrade()
+  shipyard upgrade --yes        # Skip confirmation prompt
+  shipyard upgrade --force      # Install again, even if it is the current version`,
+	Args:          cobra.NoArgs,
+	SilenceUsage:  true,
+	SilenceErrors: true, // main prints them
+	RunE: func(cmd *cobra.Command, args []string) error {
+		executable, err := os.Executable()
+		if err == nil {
+			executable, err = filepath.EvalSymlinks(executable)
+		}
+		if err != nil {
+			return fmt.Errorf("failed to find the current binary: %w", err)
+		}
+		return runUpgrade(versionpkg.ReleasesURL, executable)
 	},
 }
 
 func init() {
 	rootCmd.AddCommand(upgradeCmd)
-	upgradeCmd.Flags().BoolVar(&forceUpgrade, "force", false, "Force upgrade without version check")
+	upgradeCmd.Flags().BoolVar(&forceUpgrade, "force", false, "Install without confirmation, even if it is the current version")
 	upgradeCmd.Flags().BoolVar(&skipConfirm, "yes", false, "Skip confirmation prompt")
-	upgradeCmd.Flags().BoolVar(&internalMode, "internal", false, "Internal upgrade mode (used by wrapper script)")
-	upgradeCmd.Flags().MarkHidden("internal")
 }
 
-func runUpgrade() {
-	if internalMode {
-		// Internal mode: actually perform the replacement
-		runInternalUpgrade()
-		return
-	}
-
-	fmt.Println("🚀 Upgrading Shipyard CLI...")
-
-	// Get current version
-	currentVersion := getCurrentVersion()
-	fmt.Printf("📋 Current version: %s\n", currentVersion)
-
-	// Check latest version
-	fmt.Println("🔍 Checking for latest version...")
-	latestVersion, err := getLatestVersion()
+func runUpgrade(releasesURL, executable string) error {
+	fmt.Printf("📋 Current version: %s\n", cliVersion)
+	latest, err := versionpkg.Latest(releasesURL)
 	if err != nil {
-		fmt.Printf("❌ Failed to check latest version: %v\n", err)
-		os.Exit(1)
+		return fmt.Errorf("failed to check the latest version: %w", err)
 	}
-
-	fmt.Printf("📦 Latest version: %s\n", latestVersion)
-
-	// Check if upgrade is needed
-	if !forceUpgrade && currentVersion == latestVersion {
+	fmt.Printf("📦 Latest version: %s\n", latest)
+	if !forceUpgrade && cliVersion == latest {
 		fmt.Println("✅ You already have the latest version!")
-		return
+		return nil
 	}
-
-	// Confirm upgrade
-	if !skipConfirm && !forceUpgrade {
-		if !confirmUpgrade(currentVersion, latestVersion) {
-			fmt.Println("❌ Upgrade cancelled")
-			return
-		}
-	}
-
-	// Detect platform
-	platform := detectPlatform()
-	fmt.Printf("🖥️  Detected platform: %s\n", platform)
-
-	// Download latest version
-	downloadURL := fmt.Sprintf("https://github.com/CodeAlchemyFr/shipyard/releases/latest/download/shipyard-%s", platform)
-	fmt.Printf("📥 Downloading from: %s\n", downloadURL)
-
-	tempFile, err := downloadFile(downloadURL)
-	if err != nil {
-		fmt.Printf("❌ Failed to download: %v\n", err)
-		os.Exit(1)
-	}
-	defer os.Remove(tempFile)
-
-	// Get current executable path
-	execPath, err := os.Executable()
-	if err != nil {
-		fmt.Printf("❌ Failed to get executable path: %v\n", err)
-		os.Exit(1)
-	}
-
-	// Create and execute wrapper script
-	fmt.Printf("🔄 Installing new version...\n")
-	if err := createAndRunWrapperScript(tempFile, execPath, latestVersion); err != nil {
-		fmt.Printf("❌ Failed to create upgrade script: %v\n", err)
-		os.Exit(1)
-	}
-}
-
-func getCurrentVersion() string {
-	return cliVersion
-}
-
-func getLatestVersion() (string, error) {
-	// GitHub API to get latest release
-	url := "https://api.github.com/repos/CodeAlchemyFr/shipyard/releases/latest"
-
-	resp, err := http.Get(url)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-
-	// Simple parsing - in production you'd use proper JSON parsing
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", err
-	}
-
-	content := string(body)
-	// Extract tag_name from JSON response
-	start := strings.Index(content, `"tag_name":"`)
-	if start == -1 {
-		return "latest", nil
-	}
-	start += len(`"tag_name":"`)
-	end := strings.Index(content[start:], `"`)
-	if end == -1 {
-		return "latest", nil
-	}
-
-	return content[start : start+end], nil
-}
-
-func detectPlatform() string {
-	goos := runtime.GOOS
-	goarch := runtime.GOARCH
-
-	// Map Go arch to our naming
-	arch := goarch
-	switch goarch {
-	case "amd64":
-		arch = "amd64"
-	case "arm64":
-		arch = "arm64"
-	}
-
-	// Build platform string
-	if goos == "windows" {
-		return fmt.Sprintf("windows-%s.exe", arch)
-	}
-	return fmt.Sprintf("%s-%s", goos, arch)
-}
-
-func downloadFile(url string) (string, error) {
-	resp, err := http.Get(url)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("download failed with status: %s", resp.Status)
-	}
-
-	// Create temp file
-	tempFile, err := os.CreateTemp("", "shipyard-upgrade-*")
-	if err != nil {
-		return "", err
-	}
-	defer tempFile.Close()
-
-	// Copy response to temp file
-	_, err = io.Copy(tempFile, resp.Body)
-	if err != nil {
-		os.Remove(tempFile.Name())
-		return "", err
-	}
-
-	// Make executable
-	if err := os.Chmod(tempFile.Name(), 0755); err != nil {
-		os.Remove(tempFile.Name())
-		return "", err
-	}
-
-	return tempFile.Name(), nil
-}
-
-func copyFile(src, dst string) error {
-	srcFile, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer srcFile.Close()
-
-	dstFile, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	defer dstFile.Close()
-
-	_, err = io.Copy(dstFile, srcFile)
-	if err != nil {
-		return err
-	}
-
-	// Copy permissions
-	srcInfo, err := os.Stat(src)
-	if err != nil {
-		return err
-	}
-	return os.Chmod(dst, srcInfo.Mode())
-}
-
-func replaceExecutable(newFile, targetPath string) error {
-	// On Windows, we might need to handle this differently
-	if runtime.GOOS == "windows" {
-		// Move current exe to temp name, then move new one in place
-		tempName := targetPath + ".old"
-		if err := os.Rename(targetPath, tempName); err != nil {
-			return err
-		}
-		if err := copyFile(newFile, targetPath); err != nil {
-			os.Rename(tempName, targetPath) // Restore
-			return err
-		}
-		os.Remove(tempName)
+	if !skipConfirm && !forceUpgrade && !confirmUpgrade(cliVersion, latest) {
+		fmt.Println("❌ Upgrade cancelled")
 		return nil
 	}
 
-	// Unix-like systems
-	return copyFile(newFile, targetPath)
-}
-
-// createAndRunWrapperScript creates a script to replace the binary and executes it
-func createAndRunWrapperScript(newBinary, targetPath, version string) error {
-	// Create temporary script
-	scriptContent := createUpgradeScript(newBinary, targetPath, version)
-
-	scriptPath := filepath.Join(os.TempDir(), "shipyard-upgrade.sh")
-	if err := os.WriteFile(scriptPath, []byte(scriptContent), 0755); err != nil {
-		return fmt.Errorf("failed to create upgrade script: %w", err)
+	asset := assetName(runtime.GOOS, runtime.GOARCH)
+	url := releasesURL + "/download/" + latest + "/"
+	fmt.Printf("📥 Downloading %s\n", url+asset)
+	checksums, err := download(url + "checksums.txt")
+	if err != nil {
+		return err
 	}
-	defer os.Remove(scriptPath)
-
-	// Execute the script
-	cmd := exec.Command("bash", scriptPath)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-
-	return cmd.Run()
+	binary, err := download(url + asset)
+	if err != nil {
+		return err
+	}
+	if err := verifyChecksum(binary, checksums, asset); err != nil {
+		return err
+	}
+	if err := replaceExecutable(binary, executable); err != nil {
+		if errors.Is(err, fs.ErrPermission) {
+			return fmt.Errorf("%w\nYou cannot write in %s: run \"sudo shipyard upgrade\"", err, filepath.Dir(executable))
+		}
+		return err
+	}
+	fmt.Printf("✅ Shipyard CLI is now %s\n", latest)
+	return nil
 }
 
-// createUpgradeScript generates the upgrade script content
-func createUpgradeScript(newBinary, targetPath, version string) string {
-	return fmt.Sprintf(`#!/bin/bash
-set -e
-
-echo "🔄 Executing upgrade script..."
-
-# Check if we need sudo
-NEED_SUDO=false
-if [ ! -w "$(dirname "%s")" ]; then
-    NEED_SUDO=true
-    echo "🔑 Root permissions required for installation directory"
-fi
-
-# Create backup
-BACKUP_PATH="%s.backup"
-echo "💾 Creating backup: $BACKUP_PATH"
-
-if [ "$NEED_SUDO" = true ]; then
-    sudo cp "%s" "$BACKUP_PATH" 2>/dev/null || echo "⚠️  Warning: Could not create backup"
-else
-    cp "%s" "$BACKUP_PATH" 2>/dev/null || echo "⚠️  Warning: Could not create backup"
-fi
-
-# Replace binary
-echo "📦 Installing new version..."
-if [ "$NEED_SUDO" = true ]; then
-    sudo cp "%s" "%s"
-    sudo chmod +x "%s"
-else
-    cp "%s" "%s"
-    chmod +x "%s"
-fi
-
-# Verify installation
-echo "✅ Upgrade completed successfully!"
-echo "🎉 Shipyard CLI updated to %s"
-echo "📚 Run 'shipyard --version' to verify the new version"
-
-# Clean up backup after successful install
-rm -f "$BACKUP_PATH" 2>/dev/null || true
-
-echo "🧹 Cleanup completed"
-`, targetPath, targetPath, targetPath, targetPath, newBinary, targetPath, targetPath, newBinary, targetPath, targetPath, version)
+// assetName is the name of the binary in a release.
+func assetName(goos, goarch string) string {
+	name := "shipyard-" + goos + "-" + goarch
+	if goos == "windows" {
+		name += ".exe"
+	}
+	return name
 }
 
-// runInternalUpgrade performs the actual binary replacement (unused in wrapper approach)
-func runInternalUpgrade() {
-	fmt.Println("🔄 Internal upgrade mode - this should not be called with wrapper script approach")
+func download(url string) ([]byte, error) {
+	client := &http.Client{Timeout: 10 * time.Minute}
+	resp, err := client.Get(url)
+	if err != nil {
+		return nil, fmt.Errorf("failed to download: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("failed to download %s: %s", url, resp.Status)
+	}
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to download %s: %w", url, err)
+	}
+	return data, nil
+}
+
+// verifyChecksum reads the lines of sha256sum: "<checksum>  <path>".
+func verifyChecksum(binary, checksums []byte, asset string) error {
+	sum := sha256.Sum256(binary)
+	for _, line := range strings.Split(string(checksums), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 2 || path.Base(strings.TrimPrefix(fields[1], "*")) != asset {
+			continue
+		}
+		if fields[0] != hex.EncodeToString(sum[:]) {
+			return fmt.Errorf("the checksum of %s is wrong: the download is damaged, nothing was changed", asset)
+		}
+		return nil
+	}
+	return fmt.Errorf("the release has no checksum for %s, nothing was changed", asset)
+}
+
+// replaceExecutable puts the new binary in place in one step. Writing into the current one is
+// not possible: Linux refuses it while it runs, and macOS then kills the program.
+func replaceExecutable(binary []byte, target string) error {
+	// Windows only runs files that end with .exe
+	temp, err := os.CreateTemp(filepath.Dir(target), ".shipyard-upgrade-*"+filepath.Ext(target))
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp.Name())
+	_, err = io.Copy(temp, bytes.NewReader(binary))
+	if closeErr := temp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.Chmod(temp.Name(), 0755); err != nil {
+		return err
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if out, err := exec.CommandContext(ctx, temp.Name(), "--version").CombinedOutput(); err != nil {
+		return fmt.Errorf("the new version does not start, nothing was changed: %w\n%s", err, out)
+	}
+
+	if runtime.GOOS != "windows" {
+		return os.Rename(temp.Name(), target)
+	}
+	// Windows can rename a program that runs, but neither replace nor delete it
+	old := target + ".old"
+	os.Remove(old) // left by the previous upgrade
+	if err := os.Rename(target, old); err != nil {
+		return err
+	}
+	if err := os.Rename(temp.Name(), target); err != nil {
+		return errors.Join(err, os.Rename(old, target))
+	}
+	return nil
 }
 
 func confirmUpgrade(current, latest string) bool {

@@ -61,18 +61,18 @@ make lint              # Run linter
 
 #### One-line installation (with k3s + SSL):
 ```bash
-curl -sSL https://github.com/CodeAlchemyFr/shipyard/releases/latest/download/install.sh | bash
+curl -sSL https://github.com/DeltaCorporate/shipyard/releases/latest/download/install.sh | bash
 ```
 *The installer will prompt for your email to configure SSL certificates.*
 
 #### Install without k3s:
 ```bash
-INSTALL_K3S=false curl -sSL https://github.com/CodeAlchemyFr/shipyard/releases/latest/download/install.sh | bash
+curl -sSL https://github.com/DeltaCorporate/shipyard/releases/latest/download/install.sh | INSTALL_K3S=false bash
 ```
 
 #### Windows PowerShell:
 ```powershell
-Invoke-WebRequest -Uri "https://github.com/CodeAlchemyFr/shipyard/releases/latest/download/install.ps1" -OutFile "install.ps1"; .\install.ps1
+Invoke-WebRequest -Uri "https://github.com/DeltaCorporate/shipyard/releases/latest/download/install.ps1" -OutFile "install.ps1"; .\install.ps1
 ```
 
 ### Your first deployment
@@ -363,11 +363,7 @@ Shipyard automatically manages namespaces:
 
 ## 🤝 Contributing
 
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## 📄 License
 
@@ -385,7 +381,7 @@ This summary is only a guide: the LICENSE file is what applies. Because selling 
 
 ## 🔗 Links
 
-- [Documentation](https://codealchemyfr.github.io/shipyard/)
-- [GitHub Repository](https://github.com/CodeAlchemyFr/shipyard)
-- [Issues & Bug Reports](https://github.com/CodeAlchemyFr/shipyard/issues)
-- [Releases](https://github.com/CodeAlchemyFr/shipyard/releases)
+- [Documentation](https://deltacorporate.github.io/shipyard/)
+- [GitHub Repository](https://github.com/DeltaCorporate/shipyard)
+- [Issues & Bug Reports](https://github.com/DeltaCorporate/shipyard/issues)
+- [Releases](https://github.com/DeltaCorporate/shipyard/releases)

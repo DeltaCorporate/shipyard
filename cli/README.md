@@ -8,12 +8,12 @@ CLI moderne pour déployer des applications sur Kubernetes avec simplicité et i
 
 **Linux/macOS:**
 ```bash
-curl -sSL https://github.com/CodeAlchemyFr/shipyard/releases/latest/download/install.sh | bash
+curl -sSL https://github.com/DeltaCorporate/shipyard/releases/latest/download/install.sh | bash
 ```
 
 **Windows PowerShell:**
 ```powershell
-Invoke-WebRequest -Uri "https://github.com/CodeAlchemyFr/shipyard/releases/latest/download/install.ps1" -OutFile "install.ps1"; .\install.ps1
+Invoke-WebRequest -Uri "https://github.com/DeltaCorporate/shipyard/releases/latest/download/install.ps1" -OutFile "install.ps1"; .\install.ps1
 ```
 
 Cette installation inclut automatiquement :
@@ -33,7 +33,7 @@ go build -o shipyard main.go
 **Téléchargement du binaire:**
 ```bash
 # Remplacez PLATFORM par: linux-amd64, darwin-amd64, windows-amd64.exe, etc.
-wget https://github.com/CodeAlchemyFr/shipyard/releases/latest/download/shipyard-PLATFORM
+wget https://github.com/DeltaCorporate/shipyard/releases/latest/download/shipyard-PLATFORM
 chmod +x shipyard-PLATFORM
 mv shipyard-PLATFORM /usr/local/bin/shipyard
 ```

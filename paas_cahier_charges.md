@@ -1,9 +1,9 @@
-# Cahier des Charges - PaaS Open Source
+# Cahier des Charges - PaaS gratuit, code source disponible
 
 ## 1. Présentation du Projet
 
 ### 1.1 Contexte
-Développement d'une plateforme PaaS (Platform as a Service) open source moderne, inspirée de Heroku, mais optimisée pour l'écosystème Kubernetes et Docker natif.
+Développement d'une plateforme PaaS (Platform as a Service) moderne, gratuite et au code source disponible, inspirée de Heroku, mais optimisée pour l'écosystème Kubernetes et Docker natif.
 
 ### 1.2 Objectifs
 - **Simplifier** le déploiement d'applications sur Kubernetes
@@ -13,7 +13,7 @@ Développement d'une plateforme PaaS (Platform as a Service) open source moderne
 - **Fournir** un écosystème d'addons riche et extensible
 
 ### 1.3 Vision
-Créer l'outil qui comble le gap entre la simplicité d'Heroku et la puissance de Kubernetes, avec une approche cloud-native et open source.
+Créer l'outil qui comble le gap entre la simplicité d'Heroku et la puissance de Kubernetes, avec une approche cloud-native, gratuite et au code source disponible.
 
 ---
 

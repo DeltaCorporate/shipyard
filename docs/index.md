@@ -14,7 +14,7 @@ hero:
       link: /getting-started
     - theme: alt
       text: View on GitHub
-      link: https://github.com/CodeAlchemyFr/shipyard
+      link: https://github.com/DeltaCorporate/shipyard
 
 features:
   - title: 🚀 Simple Deployment
@@ -48,12 +48,12 @@ Shipyard bridges the gap between the simplicity of traditional PaaS platforms an
 
 **macOS & Linux:**
 ```bash
-curl -sSL https://github.com/CodeAlchemyFr/shipyard/releases/latest/download/install.sh | bash
+curl -sSL https://github.com/DeltaCorporate/shipyard/releases/latest/download/install.sh | bash
 ```
 
 **Windows:**
 ```powershell
-Invoke-WebRequest -Uri "https://github.com/CodeAlchemyFr/shipyard/releases/latest/download/install.ps1" -OutFile "install.ps1"; .\install.ps1
+Invoke-WebRequest -Uri "https://github.com/DeltaCorporate/shipyard/releases/latest/download/install.ps1" -OutFile "install.ps1"; .\install.ps1
 ```
 
 #### 2. Deploy Your First App
