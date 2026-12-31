@@ -246,7 +246,7 @@ func TestRollbackRestoresEverything(t *testing.T) {
 		}
 		return nil
 	}))
-	check(t, expectHosts(name, added, oldHost))
+	check(t, expectHosts(name, added+" "+oldHost))
 	check(t, expectServedBy(oldHost, name))
 }
 
@@ -310,7 +310,7 @@ func TestRegistryCredentials(t *testing.T) {
 	expectOnly("first-token")
 
 	registerAs("second", "second-token")
-	u.input = "1\n" // another account is never taken without asking
+	u.input = "1\n"                                                              // another account is never taken without asking
 	u.app(name, strings.Replace(whoami(name, image, 80, ""), "32Mi", "40Mi", 1)) // new pods, which pull again
 	u.mustDeploy(dir)
 	expectOnly("second-token") // another account was chosen
