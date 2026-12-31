@@ -62,14 +62,55 @@ func (g *Generator) UpdateIngress() error {
 	}
 	defer domainManager.Close()
 
-	// Without domains in paas.yaml, those of "shipyard domain add" stay
-	if len(g.config.Domains) > 0 {
+	// "domains: []" removes them all
+	if g.config.Domains != nil {
 		if err := domainManager.SyncDomainsFromConfig(g.config.App.Name, g.config.Domains); err != nil {
 			return fmt.Errorf("failed to sync domains from config: %w", err)
 		}
+		return g.GenerateIngress()
+	}
+
+	// Without domains in paas.yaml, those of "shipyard domain add" stay. Those that paas.yaml
+	// had at the last deploy are gone.
+	removed, err := g.removeOldDomains(domainManager)
+	if err != nil {
+		return err
+	}
+	if removed {
+		return g.GenerateIngress()
 	}
 	_, err = g.writeIngress(domainManager)
 	return err
+}
+
+// removeOldDomains removes the domains that paas.yaml had before.
+func (g *Generator) removeOldDomains(domainManager *domains.Manager) (bool, error) {
+	versions := NewVersionManager(g.config.App.Name)
+	defer versions.Close()
+	current := ""
+	if g.version != nil {
+		current = g.version.Version
+	}
+	previous, err := versions.publishedDomains(current)
+	if err != nil || len(previous) == 0 {
+		return false, err
+	}
+	saved, err := domainManager.GetDomainsForApp(g.config.App.Name)
+	if err != nil {
+		return false, err
+	}
+	removed := false
+	for _, domain := range saved {
+		if !contains(previous, domain.Hostname) {
+			continue
+		}
+		if err := domainManager.RemoveDomain(g.config.App.Name, domain.Hostname); err != nil {
+			return false, err
+		}
+		fmt.Printf("➖ Removed domain: %s\n", domain.Hostname)
+		removed = true
+	}
+	return removed, nil
 }
 
 // GenerateIngress writes the ingress of the app after a change of its domains. Without any

@@ -2,10 +2,13 @@ package domains
 
 import (
 	"fmt"
+	"net"
 	"strings"
 	"time"
 
 	"github.com/shipyard/cli/pkg/database"
+	"golang.org/x/net/publicsuffix"
+	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 // Domain represents a domain configuration
@@ -46,6 +49,9 @@ func NewManager() (*Manager, error) {
 
 // AddDomain adds a new domain for an app
 func (m *Manager) AddDomain(appName, hostname string) error {
+	if err := ValidateHostname(hostname); err != nil {
+		return err
+	}
 	// Get or create app
 	appID, err := m.db.GetOrCreateApp(appName)
 	if err != nil {
@@ -318,11 +324,24 @@ func (m *Manager) Close() error {
 	return m.db.Close()
 }
 
-// extractBaseDomain extracts the base domain from a hostname
-func extractBaseDomain(hostname string) string {
-	parts := strings.Split(hostname, ".")
-	if len(parts) >= 2 {
-		return strings.Join(parts[len(parts)-2:], ".")
+// ValidateHostname checks that Kubernetes accepts a hostname in an ingress.
+func ValidateHostname(hostname string) error {
+	problems := validation.IsDNS1123Subdomain(hostname)
+	if strings.HasPrefix(hostname, "*.") {
+		problems = validation.IsWildcardDNS1123Subdomain(hostname)
 	}
-	return hostname
+	if len(problems) > 0 || net.ParseIP(hostname) != nil {
+		return fmt.Errorf("%q is not a hostname such as app.example.com, in lowercase and without https://", hostname)
+	}
+	return nil
+}
+
+// extractBaseDomain returns the domain that someone can own: example.com, or shop.co.uk.
+func extractBaseDomain(hostname string) string {
+	hostname = strings.TrimPrefix(hostname, "*.")
+	base, err := publicsuffix.EffectiveTLDPlusOne(hostname)
+	if err != nil {
+		return hostname // for example "localhost"
+	}
+	return base
 }

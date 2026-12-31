@@ -26,6 +26,7 @@ func Execute() error {
 
 func init() {
 	rootCmd.AddCommand(deployCmd)
+	rootCmd.AddCommand(validateCmd)
 	rootCmd.AddCommand(statusCmd)
 	rootCmd.AddCommand(logsCmd)
 	rootCmd.AddCommand(rollbackCmd)

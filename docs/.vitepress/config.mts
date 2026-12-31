@@ -38,6 +38,7 @@ export default defineConfig({
           items: [
             { text: 'Overview', link: '/cli/overview' },
             { text: 'shipyard deploy', link: '/cli/deploy' },
+            { text: 'shipyard validate', link: '/cli/validate' },
             { text: 'shipyard status', link: '/cli/status' },
             { text: 'shipyard logs', link: '/cli/logs' },
             { text: 'shipyard rollback', link: '/cli/rollback' },

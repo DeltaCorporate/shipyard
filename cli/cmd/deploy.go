@@ -1,10 +1,8 @@
 package cmd
 
 import (
-	"bufio"
 	"fmt"
 	"log"
-	"os"
 	"strings"
 
 	"github.com/shipyard/cli/pkg/k8s"
@@ -50,6 +48,9 @@ func selectImage(flag, configured, deployed string, cicd bool) (string, error) {
 		// Older versions could send a literal ${IMAGE_TAG} to the cluster: never keep it.
 		image = deployed
 	}
+	if image == "" {
+		return "", fmt.Errorf("no image to deploy: use --image, or set app.image in paas.yaml")
+	}
 	if strings.Contains(image, "${") {
 		return "", fmt.Errorf("image %s contains a variable, and Shipyard does not replace variables: use --image to give the real one", image)
 	}
@@ -63,14 +64,9 @@ func runDeploy() error {
 	fmt.Println("🚀 Starting deployment...")
 
 	// 1. Parse paas.yaml configuration
-	config, err := manifests.LoadConfig("paas.yaml")
+	config, err := loadValidConfig("paas.yaml")
 	if err != nil {
-		return fmt.Errorf("failed to load paas.yaml: %w", err)
-	}
-
-	// 1.5. Validate DNS names and ask for confirmation if needed
-	if err := validateAndConfirmDNSNames(config); err != nil {
-		return fmt.Errorf("DNS validation failed: %w", err)
+		return err
 	}
 
 	client, err := k8s.NewClient()
@@ -158,55 +154,5 @@ func runDeploy() error {
 	fmt.Printf("\n💡 To follow logs, run: shipyard logs %s -f\n", config.App.Name)
 	fmt.Printf("💡 To check status, run: shipyard status\n")
 
-	return nil
-}
-
-// validateAndConfirmDNSNames checks if names need DNS normalization and asks for user confirmation
-func validateAndConfirmDNSNames(config *manifests.Config) error {
-	// Check if app name is DNS compliant
-	originalName := config.App.Name
-	// TODO: Add DNS validation instead of normalization
-	_ = originalName // prevent unused variable warning
-
-	changes := []string{}
-	// DNS validation would go here
-
-	// Check namespace if specified
-	if config.App.Namespace != "" {
-		originalNamespace := config.App.Namespace
-		// TODO: Add DNS validation for namespace
-		_ = originalNamespace // prevent unused variable warning
-	}
-
-	// If no changes needed, continue
-	if len(changes) == 0 {
-		return nil
-	}
-
-	// Show proposed changes and ask for confirmation
-	fmt.Println("⚠️  Les noms suivants ne sont pas compatibles DNS-1035 et seront modifiés:")
-	for _, change := range changes {
-		fmt.Printf("   %s\n", change)
-	}
-	fmt.Println("\n📋 Règles DNS-1035:")
-	fmt.Println("   - Uniquement lettres minuscules, chiffres et tirets (-)")
-	fmt.Println("   - Doit commencer par une lettre")
-	fmt.Println("   - Doit finir par une lettre ou un chiffre")
-
-	fmt.Print("\n❓ Continuer avec ces modifications ? (y/N): ")
-	reader := bufio.NewReader(os.Stdin)
-	response, err := reader.ReadString('\n')
-	if err != nil {
-		return fmt.Errorf("failed to read input: %w", err)
-	}
-
-	response = strings.ToLower(strings.TrimSpace(response))
-	if response != "y" && response != "yes" && response != "oui" {
-		fmt.Println("❌ Déploiement annulé")
-		fmt.Println("💡 Modifiez votre paas.yaml pour utiliser des noms compatibles DNS")
-		return fmt.Errorf("user cancelled deployment due to DNS name changes")
-	}
-
-	fmt.Println("✅ Modifications acceptées, déploiement en cours...")
 	return nil
 }

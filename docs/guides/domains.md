@@ -83,7 +83,7 @@ domains:
   - api.example.com
 ```
 
-A deploy replaces the saved domains with this list. Without any, those of `shipyard domain add` stay. They are saved on this machine: if you deploy from several machines or from a pipeline, list them in `paas.yaml`.
+A deploy replaces the saved domains with this list. `domains: []` removes them all. Without a `domains` section, those of `shipyard domain add` stay, and those that an earlier `paas.yaml` listed go. They are saved on this machine: if you deploy from several machines or from a pipeline, list them in `paas.yaml`.
 
 ## Multiple Applications with Shared Domains
 
@@ -399,30 +399,7 @@ kubectl annotate ingress example-com kubernetes.io/ingress.class=gce
 
 ## Security Considerations
 
-### HTTPS Only
-
-Force HTTPS redirects in ingress:
-
-```yaml
-annotations:
-  nginx.ingress.kubernetes.io/ssl-redirect: "true"
-  nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
-```
-
-### Rate Limiting
-
-```yaml
-annotations:
-  nginx.ingress.kubernetes.io/rate-limit: "100"
-  nginx.ingress.kubernetes.io/rate-limit-window: "1m"
-```
-
-### IP Whitelisting
-
-```yaml
-annotations:
-  nginx.ingress.kubernetes.io/whitelist-source-range: "10.0.0.0/8,192.168.0.0/16"
-```
+`paas.yaml` has no option for HTTPS redirects, rate limits or IP filtering. Configure them in your ingress controller: changes to the ingress that Shipyard generates are lost at the next deploy.
 
 ## Best Practices
 
@@ -449,15 +426,4 @@ For automatic DNS record management:
 kubectl apply -f https://github.com/kubernetes-sigs/external-dns/releases/latest/download/external-dns.yaml
 
 # Domains will automatically create DNS records
-```
-
-### Ingress Classes
-
-Specify custom ingress class:
-
-```yaml
-# In generated ingress
-metadata:
-  annotations:
-    kubernetes.io/ingress.class: traefik  # Instead of nginx
 ```

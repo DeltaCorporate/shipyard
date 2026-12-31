@@ -57,13 +57,13 @@ func normalizeDNSName(name string) string {
 	reg := regexp.MustCompile(`[^a-z0-9-]`)
 	result = reg.ReplaceAllString(result, "")
 
+	// Ensure it doesn't start or end with hyphen
+	result = strings.Trim(result, "-")
+
 	// Ensure it starts with a letter
 	if len(result) > 0 && result[0] >= '0' && result[0] <= '9' {
 		result = "app-" + result
 	}
-
-	// Ensure it doesn't start or end with hyphen
-	result = strings.Trim(result, "-")
 
 	// If empty after cleaning, use a default
 	if result == "" {
@@ -139,6 +139,9 @@ func LoadConfig(filename string) (*Config, error) {
 	}
 	if config.Scaling.Max == 0 {
 		config.Scaling.Max = 10
+		if config.Scaling.Min > config.Scaling.Max {
+			config.Scaling.Max = config.Scaling.Min
+		}
 	}
 	if config.Scaling.TargetCPU == 0 {
 		config.Scaling.TargetCPU = 70

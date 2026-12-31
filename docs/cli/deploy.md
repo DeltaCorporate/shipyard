@@ -250,10 +250,11 @@ resources:
 ### Health Checks
 Configure health check endpoints:
 ```yaml
-app:
-  port: 3000
-  health_path: /health    # For liveness probe
-  ready_path: /ready      # For readiness probe
+health:
+  liveness:
+    path: /health    # Restart the container when it fails
+  readiness:
+    path: /ready     # Send no traffic until it works
 ```
 
 ### Secrets Management

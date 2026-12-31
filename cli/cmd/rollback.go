@@ -37,9 +37,9 @@ func runRollback(targetIdentifier string) error {
 	fmt.Println("🔄 Starting rollback...")
 
 	// Parse current config to get app name
-	config, err := manifests.LoadConfig("paas.yaml")
+	config, err := loadValidConfig("paas.yaml")
 	if err != nil {
-		return fmt.Errorf("failed to load paas.yaml: %w", err)
+		return err
 	}
 
 	// Load version manager

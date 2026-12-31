@@ -9,6 +9,7 @@ import (
 	"text/template"
 )
 
+// Without a health path, probes only check that the port is open: an API can answer 404 on /.
 const deploymentTemplate = `apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -80,8 +81,7 @@ spec:
           periodSeconds: {{ if .Health.Liveness.PeriodSeconds }}{{ .Health.Liveness.PeriodSeconds }}{{ else }}10{{ end }}
         {{- else }}
         livenessProbe:
-          httpGet:
-            path: /
+          tcpSocket:
             port: {{ .App.Port }}
           initialDelaySeconds: 30
           periodSeconds: 10
@@ -95,8 +95,7 @@ spec:
           periodSeconds: {{ if .Health.Readiness.PeriodSeconds }}{{ .Health.Readiness.PeriodSeconds }}{{ else }}5{{ end }}
         {{- else }}
         readinessProbe:
-          httpGet:
-            path: /
+          tcpSocket:
             port: {{ .App.Port }}
           initialDelaySeconds: 5
           periodSeconds: 5
