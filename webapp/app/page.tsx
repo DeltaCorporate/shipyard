@@ -12,7 +12,7 @@ import type { MonitoringSummary, App, Alert } from '@/lib/types'
 
 export default function Home() {
   const [summary, setSummary] = useState<MonitoringSummary | null>(null)
-  const [recentApps, setRecentApps] = useState<App[]>([])
+  const [apps, setApps] = useState<App[]>([])
   const [alerts, setAlerts] = useState<Alert[]>([])
   const [loading, setLoading] = useState(true)
   const [apiConnected, setApiConnected] = useState(false)
@@ -29,8 +29,8 @@ export default function Home() {
         api.getAlerts()
       ])
       setSummary(summaryData)
-      setRecentApps((appsData || []).slice(0, 5)) // Get 5 most recent apps
-      setAlerts((alertsData || []).filter(a => a.status === 'active').slice(0, 3))
+      setApps(appsData || [])
+      setAlerts((alertsData || []).filter(a => a.status === 'active'))
       setApiConnected(true)
     } catch (err) {
       console.error('Failed to load dashboard data:', err)
@@ -103,7 +103,7 @@ export default function Home() {
                   <Skeleton className="h-4 w-24" />
                 ) : (
                   <span className="text-green-600">
-                    {recentApps.filter(a => a.status === 'running').length} running
+                    {apps.filter(a => a.status === 'running').length} running
                   </span>
                 )}
               </div>
@@ -127,7 +127,7 @@ export default function Home() {
                 {loading ? (
                   <Skeleton className="h-4 w-24" />
                 ) : (
-                  <span className="text-green-600 font-medium">All healthy</span>
+                  <span>At the last collection</span>
                 )}
               </div>
             </CardContent>
@@ -154,7 +154,7 @@ export default function Home() {
                 ) : alerts.length > 0 ? (
                   <span className="text-yellow-600">Needs attention</span>
                 ) : (
-                  'No critical issues'
+                  'No active alerts'
                 )}
               </div>
             </CardContent>
@@ -177,7 +177,7 @@ export default function Home() {
                 {loading ? (
                   <Skeleton className="h-4 w-24" />
                 ) : (
-                  <span className="text-green-600 font-medium">All successful</span>
+                  <span>From the machine of the API</span>
                 )}
               </div>
             </CardContent>
@@ -218,7 +218,7 @@ export default function Home() {
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
                   </svg>
                   <span className="font-semibold text-lg">Deploy New App</span>
-                  <span className="text-sm text-green-100 mt-1">Upload your paas.yaml</span>
+                  <span className="text-sm text-green-100 mt-1">Prepare your paas.yaml</span>
                 </Link>
               </Button>
 
@@ -241,8 +241,8 @@ export default function Home() {
             <CardHeader>
               <div className="flex items-center justify-between">
                 <div>
-                  <CardTitle>Recent Applications</CardTitle>
-                  <CardDescription>Latest deployed applications</CardDescription>
+                  <CardTitle>Applications</CardTitle>
+                  <CardDescription>Applications deployed from the machine of the API</CardDescription>
                 </div>
                 <Button variant="ghost" size="sm" asChild>
                   <Link href="/apps" className="gap-1">
@@ -259,7 +259,7 @@ export default function Home() {
                     <Skeleton key={i} className="h-16 w-full" />
                   ))}
                 </div>
-              ) : recentApps.length === 0 ? (
+              ) : apps.length === 0 ? (
                 <div className="flex items-center justify-center py-12 text-slate-500">
                   <div className="text-center">
                     <Server className="w-12 h-12 mx-auto mb-3 text-slate-300" />
@@ -272,7 +272,7 @@ export default function Home() {
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {recentApps.map((app) => (
+                  {apps.slice(0, 5).map((app) => (
                     <Link
                       key={`${app.namespace}-${app.name}`}
                       href={`/apps/${app.name}`}
@@ -332,12 +332,12 @@ export default function Home() {
                   <div className="text-center">
                     <Bell className="w-12 h-12 mx-auto mb-3 text-slate-300" />
                     <p className="font-medium">No active alerts</p>
-                    <p className="text-sm text-slate-400 mt-1">All systems running smoothly</p>
+                    <p className="text-sm text-slate-400 mt-1">Checked while shipyard collect runs</p>
                   </div>
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {alerts.map((alert) => (
+                  {alerts.slice(0, 3).map((alert) => (
                     <div
                       key={alert.id}
                       className={`p-3 rounded-lg border ${

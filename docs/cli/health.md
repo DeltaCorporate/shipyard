@@ -167,18 +167,6 @@ shipyard health --watch
 - **Acceptable** : 95.0-99.0%
 - **Problématique** : < 95.0%
 
-## Intégration avec les alertes
-
-Les vérifications de santé peuvent déclencher des alertes :
-
-```bash
-# Voir les alertes liées à la santé
-shipyard alerts list --type health
-
-# Configurer les seuils d'alerte
-shipyard alerts config my-app
-```
-
 ## Résolution de problèmes
 
 ### Endpoint de santé non trouvé (404)

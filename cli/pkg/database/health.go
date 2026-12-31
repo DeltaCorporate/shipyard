@@ -74,7 +74,7 @@ func (db *DB) GetLatestHealthCheck(appName string) (*HealthCheckRow, error) {
 		FROM health_checks hc
 		JOIN apps a ON hc.app_id = a.id
 		WHERE a.name = ?
-		ORDER BY hc.checked_at DESC
+		ORDER BY hc.id DESC
 		LIMIT 1`
 
 	var hc HealthCheckRow
@@ -342,7 +342,7 @@ func (db *DB) ResolveAlert(alertID int64) error {
 	query := `
 		UPDATE alerts
 		SET status = 'resolved', resolved_at = CURRENT_TIMESTAMP
-		WHERE id = ?`
+		WHERE id = ? AND status = 'active'`
 
 	result, err := db.conn.Exec(query, alertID)
 	if err != nil {
@@ -355,7 +355,7 @@ func (db *DB) ResolveAlert(alertID int64) error {
 	}
 
 	if rowsAffected == 0 {
-		return fmt.Errorf("alert %d not found", alertID)
+		return fmt.Errorf("active alert %d not found", alertID)
 	}
 
 	return nil
@@ -410,7 +410,7 @@ func (db *DB) GetHealthCheckHistory(appName string, since time.Duration) ([]Heal
 		FROM health_checks hc
 		JOIN apps a ON hc.app_id = a.id
 		WHERE a.name = ? AND hc.checked_at > datetime('now', ?)
-		ORDER BY hc.checked_at DESC`
+		ORDER BY hc.id DESC`
 
 	sinceStr := fmt.Sprintf("-%d seconds", int(since.Seconds()))
 	rows, err := db.conn.Query(query, appName, sinceStr)

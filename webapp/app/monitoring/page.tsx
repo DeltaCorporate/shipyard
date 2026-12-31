@@ -190,8 +190,8 @@ export default function MonitoringPage() {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <p className="text-sm text-green-600 font-medium">
-                All healthy
+              <p className="text-sm text-muted-foreground">
+                At the last collection
               </p>
             </CardContent>
           </Card>
@@ -224,8 +224,8 @@ export default function MonitoringPage() {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <p className="text-sm text-green-600 font-medium">
-                All successful
+              <p className="text-sm text-muted-foreground">
+                From the machine of the API
               </p>
             </CardContent>
           </Card>

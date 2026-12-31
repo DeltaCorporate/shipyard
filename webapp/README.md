@@ -5,7 +5,7 @@ Modern web interface for managing Kubernetes applications deployed via Shipyard 
 ## Features
 
 - 📊 **Real-time Dashboard** - Live metrics and application status
-- 🚀 **Application Management** - View, deploy, and monitor applications
+- 🚀 **Application Management** - View and monitor applications
 - 🔄 **Live Data** - Refreshed every 5 seconds
 - 🔔 **Alerts** - Active alerts management and notifications
 - 📱 **Responsive Design** - Works on desktop and mobile
@@ -79,10 +79,9 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 - All applications status
 
 ### Deploy (`/deploy`)
-- Upload paas.yaml configuration
-- Paste YAML content directly
+- Upload, paste or generate a paas.yaml
 - Example configurations
-- Deployment status
+- Download it and deploy with `shipyard deploy`: the dashboard does not deploy by itself
 
 ## Project Structure
 

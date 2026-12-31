@@ -17,7 +17,7 @@ var metricsCmd = &cobra.Command{
 This command shows:
 - CPU and memory usage over time
 - Pod metrics breakdown
-- Request rates and response times
+- Response times of health checks
 - Historical trends
 
 Examples:
@@ -82,7 +82,6 @@ type MetricsSummary struct {
 	AvgMemory       float64
 	MaxMemory       float64
 	PodCount        int
-	RequestsPerSec  float64
 	AvgResponseTime float64
 	DataPoints      int
 	Period          time.Duration
@@ -113,7 +112,6 @@ func getMetricsForPeriod(collector *monitoring.Collector, appName string, period
 			AvgMemory:       dbSummary.AvgMemory,
 			MaxMemory:       dbSummary.MaxMemory,
 			PodCount:        int(dbSummary.PodCount),
-			RequestsPerSec:  0, // TODO: implement request rate tracking
 			AvgResponseTime: avgResponseTime,
 			DataPoints:      int(dbSummary.DataPoints),
 			Period:          period,
@@ -140,7 +138,6 @@ func getMetricsForPeriod(collector *monitoring.Collector, appName string, period
 				AvgMemory:       dbSummary.AvgMemory,
 				MaxMemory:       dbSummary.MaxMemory,
 				PodCount:        int(dbSummary.PodCount),
-				RequestsPerSec:  0, // TODO: implement request rate tracking
 				AvgResponseTime: avgResponseTime,
 				DataPoints:      int(dbSummary.DataPoints),
 				Period:          period,
@@ -167,29 +164,28 @@ func displayMetricsTable(metrics []MetricsSummary, appName string, period time.D
 	fmt.Println()
 
 	// Header
-	fmt.Printf("┌%-15s┬%-10s┬%-10s┬%-12s┬%-12s┬%-8s┬%-10s┬%-12s┐\n",
-		"───────────────", "──────────", "──────────", "────────────", "────────────", "────────", "──────────", "────────────")
-	fmt.Printf("│%-15s│%-10s│%-10s│%-12s│%-12s│%-8s│%-10s│%-12s│\n",
-		"APP NAME", "AVG CPU%", "MAX CPU%", "AVG MEM(MB)", "MAX MEM(MB)", "PODS", "REQ/SEC", "AVG RESP(ms)")
-	fmt.Printf("├%-15s┼%-10s┼%-10s┼%-12s┼%-12s┼%-8s┼%-10s┼%-12s┤\n",
-		"───────────────", "──────────", "──────────", "────────────", "────────────", "────────", "──────────", "────────────")
+	fmt.Printf("┌%-15s┬%-10s┬%-10s┬%-12s┬%-12s┬%-8s┬%-12s┐\n",
+		"───────────────", "──────────", "──────────", "────────────", "────────────", "────────", "────────────")
+	fmt.Printf("│%-15s│%-10s│%-10s│%-12s│%-12s│%-8s│%-12s│\n",
+		"APP NAME", "AVG CPU%", "MAX CPU%", "AVG MEM(MB)", "MAX MEM(MB)", "PODS", "AVG RESP(ms)")
+	fmt.Printf("├%-15s┼%-10s┼%-10s┼%-12s┼%-12s┼%-8s┼%-12s┤\n",
+		"───────────────", "──────────", "──────────", "────────────", "────────────", "────────", "────────────")
 
 	// Data rows
 	for _, metric := range metrics {
-		fmt.Printf("│%-15s│%-10.1f│%-10.1f│%-12.1f│%-12.1f│%-8d│%-10.1f│%-12.1f│\n",
+		fmt.Printf("│%-15s│%-10.1f│%-10.1f│%-12.1f│%-12.1f│%-8d│%-12.1f│\n",
 			truncateString(metric.AppName, 15),
 			metric.AvgCPU,
 			metric.MaxCPU,
 			metric.AvgMemory,
 			metric.MaxMemory,
 			metric.PodCount,
-			metric.RequestsPerSec,
 			metric.AvgResponseTime,
 		)
 	}
 
-	fmt.Printf("└%-15s┴%-10s┴%-10s┴%-12s┴%-12s┴%-8s┴%-10s┴%-12s┘\n",
-		"───────────────", "──────────", "──────────", "────────────", "────────────", "────────", "──────────", "────────────")
+	fmt.Printf("└%-15s┴%-10s┴%-10s┴%-12s┴%-12s┴%-8s┴%-12s┘\n",
+		"───────────────", "──────────", "──────────", "────────────", "────────────", "────────", "────────────")
 
 	fmt.Printf("\n💡 Tip: Use 'shipyard monitor' for real-time monitoring\n")
 }
@@ -208,22 +204,21 @@ func displayMetricsJSON(metrics []MetricsSummary) {
       "avg_memory_mb": %.1f,
       "max_memory_mb": %.1f,
       "pod_count": %d,
-      "requests_per_second": %.1f,
       "avg_response_time_ms": %.1f,
       "data_points": %d,
       "period_seconds": %.0f
     }%s
 `, metric.AppName, metric.AvgCPU, metric.MaxCPU, metric.AvgMemory, metric.MaxMemory,
-			metric.PodCount, metric.RequestsPerSec, metric.AvgResponseTime, metric.DataPoints, metric.Period.Seconds(), comma)
+			metric.PodCount, metric.AvgResponseTime, metric.DataPoints, metric.Period.Seconds(), comma)
 	}
 	fmt.Printf("  ]\n}\n")
 }
 
 func displayMetricsCSV(metrics []MetricsSummary) {
-	fmt.Println("app_name,avg_cpu_percent,max_cpu_percent,avg_memory_mb,max_memory_mb,pod_count,requests_per_second,avg_response_time_ms,data_points,period_seconds")
+	fmt.Println("app_name,avg_cpu_percent,max_cpu_percent,avg_memory_mb,max_memory_mb,pod_count,avg_response_time_ms,data_points,period_seconds")
 	for _, metric := range metrics {
-		fmt.Printf("%s,%.1f,%.1f,%.1f,%.1f,%d,%.1f,%.1f,%d,%.0f\n",
+		fmt.Printf("%s,%.1f,%.1f,%.1f,%.1f,%d,%.1f,%d,%.0f\n",
 			metric.AppName, metric.AvgCPU, metric.MaxCPU, metric.AvgMemory, metric.MaxMemory,
-			metric.PodCount, metric.RequestsPerSec, metric.AvgResponseTime, metric.DataPoints, metric.Period.Seconds())
+			metric.PodCount, metric.AvgResponseTime, metric.DataPoints, metric.Period.Seconds())
 	}
 }

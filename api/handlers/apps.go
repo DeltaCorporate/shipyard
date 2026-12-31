@@ -61,7 +61,7 @@ func (h *AppsHandler) ListApps(w http.ResponseWriter, r *http.Request) {
 
 		apps = append(apps, models.AppSummary{
 			Name:         appName,
-			Status:       "running",
+			Status:       podStatus(summary.PodCount),
 			HealthStatus: healthStatus,
 			CPUUsage:     summary.AvgCPU,
 			MemoryUsage:  summary.AvgMemory,
@@ -93,7 +93,7 @@ func (h *AppsHandler) GetApp(w http.ResponseWriter, r *http.Request) {
 
 	app := models.AppDetails{
 		Name:         appName,
-		Status:       "running",
+		Status:       podStatus(metrics.PodCount),
 		HealthStatus: healthStatus,
 		Replicas:     int(metrics.PodCount),
 		Resources: models.ResourcesInfo{
@@ -187,6 +187,7 @@ func (h *AppsHandler) GetAppHealth(w http.ResponseWriter, r *http.Request) {
 	// Get history
 	history, _ := h.db.GetHealthCheckHistory(appName, 24*time.Hour)
 	var historyPoints []models.HealthCheckPoint
+	lastCode := 0
 	for _, hc := range history {
 		statusCode := 0
 		responseTime := 0
@@ -197,6 +198,9 @@ func (h *AppsHandler) GetAppHealth(w http.ResponseWriter, r *http.Request) {
 			responseTime = *hc.ResponseTime
 		}
 
+		if len(historyPoints) == 0 { // the last check comes first
+			lastCode = statusCode
+		}
 		historyPoints = append(historyPoints, models.HealthCheckPoint{
 			Timestamp:    hc.CheckedAt,
 			Status:       hc.Status,
@@ -208,7 +212,8 @@ func (h *AppsHandler) GetAppHealth(w http.ResponseWriter, r *http.Request) {
 	response := models.HealthResponse{
 		AppName:       appName,
 		Status:        summary.LastCheckStatus,
-		StatusCode:    0, // Will be filled from latest health check
+		StatusCode:    lastCode,
+		LastCheck:     summary.LastCheckTime,
 		ResponseTime:  int(summary.AvgResponseTime),
 		UptimePercent: summary.HealthPercentage,
 		History:       historyPoints,

@@ -267,7 +267,7 @@ func (m *MonitorDisplay) renderFooter() {
 
 	clusterInfo := fmt.Sprintf("Cluster: %s %s | Nodes: %d/%d | Total Pods: %d",
 		healthIcon,
-		"Healthy",
+		m.clusterStatus.Message,
 		m.clusterStatus.NodesReady,
 		m.clusterStatus.NodesTotal,
 		m.clusterStatus.PodsTotal)
@@ -362,11 +362,10 @@ func (m *MonitorDisplay) getAppStatus(app monitoring.App, alertsOnly bool) (moni
 	}
 
 	// Get last deployment time
-	if deployment.CreationTimestamp.Time.IsZero() {
-		status.LastDeploy = "unknown"
-	} else {
-		timeSince := time.Since(deployment.CreationTimestamp.Time)
-		status.LastDeploy = formatTimeSince(timeSince)
+	for _, condition := range deployment.Status.Conditions {
+		if condition.Type == appsv1.DeploymentProgressing { // updated by each new version
+			status.LastDeploy = formatTimeSince(time.Since(condition.LastUpdateTime.Time))
+		}
 	}
 
 	// Get metrics
@@ -433,12 +432,11 @@ func (m *MonitorDisplay) getAppMetrics(client *k8s.Client, name string) (*monito
 	}
 
 	return &monitoring.AppMetrics{
-		CPUPercent:     cpuPercent,
-		MemoryBytes:    totalMemory,
-		PodCount:       len(pods),
-		PodReady:       readyPods,
-		RequestsPerSec: 0, // Would need additional metrics collection
-		LastUpdated:    time.Now(),
+		CPUPercent:  cpuPercent,
+		MemoryBytes: totalMemory,
+		PodCount:    len(pods),
+		PodReady:    readyPods,
+		LastUpdated: time.Now(),
 	}, nil
 }
 

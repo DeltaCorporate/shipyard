@@ -59,7 +59,7 @@ func (h *MonitoringHandler) GetSummary(w http.ResponseWriter, r *http.Request) {
 
 		apps = append(apps, models.AppSummary{
 			Name:         appName,
-			Status:       "running",
+			Status:       podStatus(metrics.PodCount),
 			HealthStatus: healthStatus,
 			CPUUsage:     metrics.AvgCPU,
 			MemoryUsage:  metrics.AvgMemory,
@@ -69,47 +69,21 @@ func (h *MonitoringHandler) GetSummary(w http.ResponseWriter, r *http.Request) {
 		totalPods += int(metrics.PodCount)
 	}
 
-	// Get active alerts with app names
-	alertRows, _ := conn.Query(`
-		SELECT al.id, a.name, al.alert_type, al.threshold, al.current_value,
-		       al.severity, al.status, al.message, al.created_at
-		FROM alerts al
-		JOIN apps a ON al.app_id = a.id
-		WHERE al.status = 'active'
-		ORDER BY al.created_at DESC
-		LIMIT 10
-	`)
-	var recentAlerts []models.Alert
-	if alertRows != nil {
-		defer alertRows.Close()
-		for alertRows.Next() {
-			var alert models.Alert
-			if err := alertRows.Scan(
-				&alert.ID,
-				&alert.AppName,
-				&alert.AlertType,
-				&alert.Threshold,
-				&alert.CurrentValue,
-				&alert.Severity,
-				&alert.Status,
-				&alert.Message,
-				&alert.CreatedAt,
-			); err == nil {
-				recentAlerts = append(recentAlerts, alert)
-			}
-		}
+	recentAlerts, err := activeAlerts(h.db)
+	if err != nil {
+		respondError(w, "Failed to fetch alerts", http.StatusInternalServerError)
+		return
+	}
+	alertCount := len(recentAlerts)
+	if alertCount > 10 {
+		recentAlerts = recentAlerts[:10]
 	}
 
-	// Get deployments today
 	deploymentsToday := 0
-	deployRows, err := conn.Query(`
-		SELECT COUNT(*)
-		FROM deployments
-		WHERE DATE(created_at) = DATE('now')
-	`)
-	if err == nil && deployRows.Next() {
-		deployRows.Scan(&deploymentsToday)
-		deployRows.Close()
+	err = conn.QueryRow("SELECT COUNT(*) FROM deployments WHERE substr(deployed_at, 1, 10) = date('now')").Scan(&deploymentsToday)
+	if err != nil {
+		respondError(w, "Failed to count deployments", http.StatusInternalServerError)
+		return
 	}
 
 	// Calculate cluster-wide resource usage
@@ -138,7 +112,7 @@ func (h *MonitoringHandler) GetSummary(w http.ResponseWriter, r *http.Request) {
 	response := models.MonitoringSummary{
 		TotalApps:          len(apps),
 		RunningPods:        totalPods,
-		ActiveAlerts:       len(recentAlerts),
+		ActiveAlerts:       alertCount,
 		DeploymentsToday:   deploymentsToday,
 		ClusterCPUUsage:    clusterCPUUsage,
 		ClusterMemoryUsage: clusterMemoryUsage,
@@ -220,7 +194,7 @@ func (h *MonitoringHandler) StreamMetrics(w http.ResponseWriter, r *http.Request
 
 				apps = append(apps, models.AppSummary{
 					Name:         appName,
-					Status:       "running",
+					Status:       podStatus(metrics.PodCount),
 					HealthStatus: healthStatus,
 					CPUUsage:     metrics.AvgCPU,
 					MemoryUsage:  metrics.AvgMemory,

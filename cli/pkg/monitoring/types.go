@@ -130,7 +130,6 @@ type AppMetrics struct {
 	NetworkOutBytes int64     `json:"network_out_bytes"`
 	PodCount        int       `json:"pod_count"`
 	PodReady        int       `json:"pod_ready"`
-	RequestsPerSec  float64   `json:"requests_per_sec"`
 	ErrorRate       float64   `json:"error_rate"`
 	AvgLatency      float64   `json:"avg_latency"`
 	LastUpdated     time.Time `json:"last_updated"`

@@ -2,6 +2,8 @@ package monitoring
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -11,6 +13,23 @@ import (
 	"github.com/shipyard/cli/pkg/manifests"
 	corev1 "k8s.io/api/core/v1"
 )
+
+// MemoryThresholdMB is the memory of a pod above which an alert is raised.
+const MemoryThresholdMB = 500
+
+const defaultCPUThreshold = 80.0
+
+// CPUThreshold returns the CPU of a pod above which an alert is raised, in percent of one core.
+func CPUThreshold(db *database.DB, appName string) (float64, error) {
+	var threshold float64
+	err := db.GetConnection().QueryRow(`
+		SELECT COALESCE(c.cpu_threshold, ?) FROM apps a
+		LEFT JOIN monitoring_config c ON c.app_id = a.id WHERE a.name = ?`, defaultCPUThreshold, appName).Scan(&threshold)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, fmt.Errorf("no app named %s was deployed from this machine", appName)
+	}
+	return threshold, err
+}
 
 // Collector handles metrics collection from Kubernetes
 type Collector struct {
@@ -293,17 +312,16 @@ func (c *Collector) checkAlerts(app App) error {
 
 	// Check memory threshold
 	if memMetric := c.getLatestMetric(metrics, MetricTypeMemory); memMetric != nil {
-		// Note: This is a simplified calculation - in production you'd need pod resource limits
 		memoryMB := memMetric.Value / (1024 * 1024)
-		if memoryMB > 500 { // Example threshold
+		if memoryMB > MemoryThresholdMB {
 			alert := Alert{
 				AppID:        app.ID,
 				Type:         "memory_high",
-				Threshold:    config.MemoryThreshold,
+				Threshold:    MemoryThresholdMB,
 				CurrentValue: memoryMB,
 				Severity:     AlertSeverityWarning,
 				Status:       AlertStatusActive,
-				Message:      fmt.Sprintf("Memory usage %.1fMB exceeds threshold", memoryMB),
+				Message:      fmt.Sprintf("Memory usage %.0f MB exceeds threshold %d MB", memoryMB, MemoryThresholdMB),
 				CreatedAt:    time.Now(),
 			}
 			c.createOrUpdateAlert(alert)
@@ -326,13 +344,21 @@ func (c *Collector) isPodReady(pod corev1.Pod) bool {
 	return false
 }
 
+// getLatestMetric returns the highest value of the last collection, which measures every pod.
 func (c *Collector) getLatestMetric(metrics []Metric, metricType MetricType) *Metric {
-	for _, metric := range metrics {
-		if metric.Type == metricType {
-			return &metric
+	var highest *Metric
+	for i, metric := range metrics { // last one first
+		if metric.Type != metricType {
+			continue
+		}
+		if highest != nil && !metric.Timestamp.Equal(highest.Timestamp) {
+			break
+		}
+		if highest == nil || metric.Value > highest.Value {
+			highest = &metrics[i]
 		}
 	}
-	return nil
+	return highest
 }
 
 // Database operations
@@ -348,7 +374,7 @@ func (c *Collector) storeMetric(metric Metric) error {
 		metric.Value,
 		metric.Unit,
 		metric.PodName,
-		metric.Timestamp,
+		metric.Timestamp.UTC(), // SQLite compares dates as text
 	)
 	return err
 }
@@ -366,7 +392,7 @@ func (c *Collector) storeHealthCheck(hc HealthCheck) error {
 		hc.StatusCode,
 		hc.ResponseTime,
 		hc.ErrorMessage,
-		hc.CheckedAt,
+		hc.CheckedAt.UTC(),
 	)
 	return err
 }
@@ -405,7 +431,7 @@ func (c *Collector) createOrUpdateAlert(alert Alert) error {
 		string(alert.Severity),
 		string(alert.Status),
 		alert.Message,
-		alert.CreatedAt,
+		alert.CreatedAt.UTC(),
 	)
 	return err
 }
@@ -425,7 +451,7 @@ func (c *Collector) getRecentMetrics(appID int64, duration time.Duration) ([]Met
 		SELECT app_id, metric_type, value, unit, pod_name, timestamp
 		FROM metrics
 		WHERE app_id = ? AND timestamp > datetime('now', '-' || ? || ' seconds')
-		ORDER BY timestamp DESC`
+		ORDER BY id DESC` // older versions stored local times
 
 	rows, err := c.db.GetConnection().Query(query, appID, int(duration.Seconds()))
 	if err != nil {
@@ -496,7 +522,7 @@ func (c *Collector) getMonitoringConfig(appID int64) (*MonitoringConfig, error) 
 			MetricsPath:           "/metrics",
 			MetricsPort:           9090,
 			RetentionDays:         7,
-			CPUThreshold:          80.0,
+			CPUThreshold:          defaultCPUThreshold,
 			MemoryThreshold:       85.0,
 			ErrorRateThreshold:    5.0,
 			ResponseTimeThreshold: 1000,

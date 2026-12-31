@@ -7,7 +7,6 @@ import type {
   HealthCheck,
   Alert,
   MonitoringSummary,
-  DeploymentConfig,
   ApiError,
 } from './types';
 
@@ -108,14 +107,6 @@ class ApiClient {
   async acknowledgeAlert(id: string): Promise<void> {
     await this.request(`/api/alerts/${id}/acknowledge`, {
       method: 'POST',
-    });
-  }
-
-  // Deployment (if the API supports it in the future)
-  async deployApp(config: DeploymentConfig): Promise<void> {
-    await this.request('/api/deploy', {
-      method: 'POST',
-      body: JSON.stringify(config),
     });
   }
 }
