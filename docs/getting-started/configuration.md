@@ -98,12 +98,16 @@ service:
 # Internal access only (default)
 service:
   type: ClusterIP
+```
 
+```yaml
 # External access via node port
 service:
   type: NodePort
   externalPort: 30080
+```
 
+```yaml
 # External access via cloud load balancer
 service:
   type: LoadBalancer
@@ -161,9 +165,11 @@ health:
 
 **Default Behavior:**
 
-If health checks are not specified, Shipyard uses sensible defaults:
-- Liveness: `GET /` on `app.port` after 30s, every 10s
-- Readiness: `GET /` on `app.port` after 5s, every 5s
+Without a `path`, Shipyard only checks that `app.port` accepts connections:
+- Liveness: after 30s, every 10s
+- Readiness: after 5s, every 5s
+
+Set a `path` when your app has a health endpoint: an open port does not prove that the app works.
 
 ## Environment Variables
 

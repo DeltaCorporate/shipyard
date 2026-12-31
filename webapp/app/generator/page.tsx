@@ -108,16 +108,16 @@ app:
 service:
   type: ${config.service.type}`
 
+    if (config.service.type === 'NodePort' && config.service.externalPort) {
+      yaml += `
+  externalPort: ${config.service.externalPort}`
+    }
+
     if (config.cicd.enabled) {
       yaml += `
 
 cicd:
   enabled: true`
-    }
-
-    if (config.service.type === 'NodePort' && config.service.externalPort) {
-      yaml += `
-  externalPort: ${config.service.externalPort}`
     }
 
     yaml += `
@@ -138,7 +138,7 @@ env:`
       config.env.forEach(envVar => {
         if (envVar.key && envVar.value) {
           yaml += `
-  ${envVar.key}: "${envVar.value}"`
+  ${envVar.key}: ${JSON.stringify(envVar.value)}`
         }
       })
     }
@@ -150,7 +150,7 @@ domains:`
       config.domains.forEach(domain => {
         if (domain.hostname) {
           yaml += `
-  - ${domain.hostname}`
+  - ${JSON.stringify(domain.hostname)}`
         }
       })
     }

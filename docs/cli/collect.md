@@ -232,33 +232,6 @@ ResponseTimeThreshold:  1000ms
 HealthCheckInterval:    30s
 ```
 
-### Configuration par application
-
-Dans votre `paas.yaml`, vous pouvez configurer le monitoring :
-
-```yaml
-app:
-  name: my-app
-  image: myapp:latest
-  port: 3000
-
-monitoring:
-  enabled: true
-  health_check:
-    path: /health
-    interval: 30s
-    timeout: 5s
-  metrics:
-    enabled: true
-    path: /metrics
-    port: 9090
-  alerts:
-    cpu_threshold: 80%
-    memory_threshold: 85%
-    response_time_threshold: 1000ms
-  retention: 7d
-```
-
 ## Prérequis
 
 ### Cluster Kubernetes

@@ -454,6 +454,34 @@ func (vm *VersionManager) listVersions(condition string, limit int) ([]*Deployme
 	return versions, nil
 }
 
+// publishedDomains returns the domains that paas.yaml had in the last successful deployment before
+// a version, and in the failed ones since then.
+func (vm *VersionManager) publishedDomains(version string) ([]string, error) {
+	rows, err := vm.db.GetConnection().Query(`
+		SELECT config_json, status FROM deployment_history
+		WHERE app_name = ? AND version <> ? ORDER BY id DESC`, vm.appName, version)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the previous deployments: %w", err)
+	}
+	defer rows.Close()
+	var found []string
+	for rows.Next() {
+		var configJSON, status string
+		if err := rows.Scan(&configJSON, &status); err != nil {
+			return nil, fmt.Errorf("failed to read the previous deployments: %w", err)
+		}
+		var config Config
+		if err := json.Unmarshal([]byte(configJSON), &config); err != nil {
+			return nil, fmt.Errorf("failed to read the previous deployments: %w", err)
+		}
+		found = append(found, config.Domains...)
+		if status == "success" {
+			break
+		}
+	}
+	return found, rows.Err()
+}
+
 // Close closes the database connection
 func (vm *VersionManager) Close() error {
 	return vm.db.Close()

@@ -363,17 +363,6 @@ scaling:
 shipyard deploy
 ```
 
-### Traffic Splitting
-
-Use ingress annotations for traffic splitting:
-
-```yaml
-# Edit generated ingress
-annotations:
-  nginx.ingress.kubernetes.io/canary: "true"
-  nginx.ingress.kubernetes.io/canary-weight: "10"
-```
-
 ### Promote or Rollback
 
 ```bash
@@ -467,39 +456,14 @@ pipeline {
 
 ### Health Checks
 
-Shipyard automatically adds health checks to your deployments:
+By default, Shipyard only checks that the port of your app accepts connections. When your app has health endpoints, name them in `paas.yaml`:
 
 ```yaml
-# Generated in deployment.yaml
-livenessProbe:
-  httpGet:
-    path: /health
-    port: 3000
-  initialDelaySeconds: 30
-  periodSeconds: 10
-
-readinessProbe:
-  httpGet:
-    path: /ready  
-    port: 3000
-  initialDelaySeconds: 5
-  periodSeconds: 5
-```
-
-Ensure your application responds to these endpoints:
-- `/health` - Application is running
-- `/ready` - Application is ready to serve traffic
-
-### Custom Health Endpoints
-
-```yaml
-# In your paas.yaml (future feature)
-app:
-  name: myapp
-  image: myapp:latest
-  port: 3000
-  health_path: /api/health
-  ready_path: /api/ready
+health:
+  liveness:
+    path: /health    # The container restarts when it fails
+  readiness:
+    path: /ready     # No traffic until it works
 ```
 
 ### Monitoring Commands

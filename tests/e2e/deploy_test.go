@@ -89,11 +89,8 @@ func TestTwoAppsOnOneDomain(t *testing.T) {
 	check(t, expectHosts(team, ""))
 	check(t, expectServedBy("shop."+domain, shop))
 
-	// Without any domain left, the ingress goes away.
+	// Without any domain left in paas.yaml, the ingress goes away.
 	u.app(shop, whoami(shop, imageV1, 8081, ""))
-	if _, err := u.shipyard(shopDir, time.Minute, "domain", "remove", "shop."+domain); err != nil {
-		t.Fatal(err)
-	}
 	u.mustDeploy(shopDir)
 	check(t, expectHosts(shop, ""))
 }
@@ -358,4 +355,18 @@ func expectGone(namespace, name string) error {
 		return fmt.Errorf("still in the cluster after delete: %s", out)
 	}
 	return nil
+}
+
+func TestDeployRefusesAnInvalidFile(t *testing.T) {
+	t.Parallel()
+	u := newUser(t)
+	name := unique("e2e-invalid")
+	cleanNamespaces(t, name)
+	out, err := u.shipyard(u.app(name, whoami(name, imageV1, 80, "helth: {}\n")), time.Minute, "deploy")
+	if err == nil || !strings.Contains(out+err.Error(), `unknown key "helth"`) {
+		t.Errorf("got %v\n%s", err, out)
+	}
+	if _, err := kubectl("get", "namespace", name); err == nil {
+		t.Error("the deploy started anyway")
+	}
 }
