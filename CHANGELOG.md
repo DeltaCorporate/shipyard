@@ -17,6 +17,10 @@ Deploy your apps once to get the redirect to HTTPS. From v0.1.0, their pods do n
 - `collect` and `health` say that the health is unknown when no check could run
 - The installer no longer says that it changed your shell config when it did not
 
+### Security
+
+- The CLI and the API are built with Go 1.27 and current versions of their dependencies: the scanner of the Go project finds no known vulnerability in them any more, against 42 in the CLI before. On a Mac, they need macOS 13 or later
+
 ## v0.1.0
 
 This version fixes deploys that broke other apps, commands that claimed a success that did not happen, and secrets stored in plain text.

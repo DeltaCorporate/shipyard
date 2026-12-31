@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io/fs"
 	"math/big"
 	"os"
@@ -73,8 +74,8 @@ func TestUpgradeFromOldVersion(t *testing.T) {
 	for _, name := range []string{blog, shop, solo} {
 		failures := watch(hosts[shop], shop)
 		u.mustDeploy(dirs[name])
-		if failed, total := failures(); failed > 0 {
-			t.Errorf("%s: %d of %d requests to %s failed during the deploy", name, failed, total, shop)
+		if failed, total := failures(); len(failed) > 0 {
+			t.Errorf("%s: %d of %d requests to %s failed during the deploy:\n%s", name, len(failed), total, shop, strings.Join(failed, "\n"))
 		}
 		online[name] = true
 		expectOnline()
@@ -183,9 +184,10 @@ func servedCertificate(host string) (string, error) {
 }
 
 // watch sends requests until the returned function is called, which counts them.
-func watch(host, app string) func() (failed, total int) {
+func watch(host, app string) func() (failed []string, total int) {
 	stop, done := make(chan struct{}), make(chan struct{})
-	failed, total := 0, 0
+	var failed []string
+	total, start := 0, time.Now()
 	go func() {
 		defer close(done)
 		for {
@@ -194,13 +196,13 @@ func watch(host, app string) func() (failed, total int) {
 				return
 			case <-time.After(100 * time.Millisecond):
 				total++
-				if getFrom(host, app) != nil {
-					failed++
+				if err := getFrom(host, app); err != nil {
+					failed = append(failed, fmt.Sprintf("after %s: %v", time.Since(start).Round(time.Millisecond), err))
 				}
 			}
 		}
 	}()
-	return func() (int, int) {
+	return func() ([]string, int) {
 		close(stop)
 		<-done
 		return failed, total
