@@ -279,10 +279,7 @@ jobs:
     - uses: actions/checkout@v4
     
     - name: Install Shipyard
-      run: |
-        curl -L https://github.com/shipyard-run/shipyard/releases/latest/download/shipyard-linux-amd64 -o shipyard
-        chmod +x shipyard
-        sudo mv shipyard /usr/local/bin/
+      run: curl -fsSL https://github.com/DeltaCorporate/shipyard/releases/latest/download/install.sh | INSTALL_K3S=false bash
     
     - name: Configure registry
       run: shipyard registry add ghcr.io ${{ github.actor }} ${{ secrets.GITHUB_TOKEN }}
@@ -299,7 +296,7 @@ jobs:
 deploy:
   image: alpine/kubectl
   before_script:
-    - curl -L https://github.com/shipyard-run/shipyard/releases/latest/download/shipyard-linux-amd64 -o shipyard
+    - curl -fL https://github.com/DeltaCorporate/shipyard/releases/latest/download/shipyard-linux-amd64 -o shipyard
     - chmod +x shipyard
     - ./shipyard registry add $CI_REGISTRY $CI_REGISTRY_USER $CI_REGISTRY_PASSWORD
   script:

@@ -5,6 +5,7 @@
 $ErrorActionPreference = "Stop"
 
 $REPO = "DeltaCorporate/shipyard"
+$RELEASE_URL = if ($env:SHIPYARD_RELEASE_URL) { $env:SHIPYARD_RELEASE_URL } else { "https://github.com/$REPO/releases/latest/download" }
 $INSTALL_DIR = "$env:USERPROFILE\bin"
 $BINARY_NAME = "shipyard.exe"
 $INSTALL_K3S = if ($env:INSTALL_K3S) { $env:INSTALL_K3S } else { "true" }
@@ -12,10 +13,15 @@ $INSTALL_K3S = if ($env:INSTALL_K3S) { $env:INSTALL_K3S } else { "true" }
 Write-Host "Installing Shipyard CLI with k3s..." -ForegroundColor Blue
 
 # Detect architecture
-$ARCH = if ([Environment]::Is64BitOperatingSystem) { "amd64" } else { "386" }
+if (![Environment]::Is64BitOperatingSystem) {
+    Write-Host "Shipyard needs a 64-bit Windows" -ForegroundColor Red
+    exit 1
+}
+$ARCH = "amd64"
 if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { $ARCH = "arm64" }
 
-$BINARY_URL = "https://github.com/$REPO/releases/latest/download/shipyard-windows-$ARCH.exe"
+$ASSET = "shipyard-windows-$ARCH.exe"
+$BINARY_URL = "$RELEASE_URL/$ASSET"
 
 Write-Host "Detected platform: windows-$ARCH" -ForegroundColor Yellow
 Write-Host "Downloading from: $BINARY_URL" -ForegroundColor Yellow
@@ -26,10 +32,24 @@ if (!(Test-Path $INSTALL_DIR)) {
 }
 
 $BINARY_PATH = Join-Path $INSTALL_DIR $BINARY_NAME
+$TEMP_BINARY = Join-Path $INSTALL_DIR "shipyard-download.exe"
+$TEMP_CHECKSUMS = Join-Path $INSTALL_DIR "shipyard-checksums.txt"
 
 try {
-    # Download binary
-    Invoke-WebRequest -Uri $BINARY_URL -OutFile $BINARY_PATH
+    # Download the binary, and check it before it replaces the current one
+    Invoke-WebRequest -Uri $BINARY_URL -OutFile $TEMP_BINARY -UseBasicParsing
+    Invoke-WebRequest -Uri "$RELEASE_URL/checksums.txt" -OutFile $TEMP_CHECKSUMS -UseBasicParsing
+    $expected = Get-Content $TEMP_CHECKSUMS | ForEach-Object {
+        $fields = $_ -split '\s+'
+        if ($fields.Count -ge 2 -and $fields[1].TrimStart('*') -eq $ASSET) { $fields[0] }
+    }
+    if (!$expected) {
+        throw "the release has no checksum for $ASSET, nothing was installed"
+    }
+    if ((Get-FileHash -Algorithm SHA256 $TEMP_BINARY).Hash -ne $expected) {
+        throw "the checksum of $ASSET is wrong: the download is damaged, nothing was installed"
+    }
+    Move-Item -Force $TEMP_BINARY $BINARY_PATH
     
     Write-Host "Shipyard CLI installed successfully!" -ForegroundColor Green
     
@@ -41,7 +61,7 @@ try {
         $dockerRunning = $false
         try {
             docker info | Out-Null
-            $dockerRunning = $true
+            $dockerRunning = $LASTEXITCODE -eq 0
         } catch {
             $dockerRunning = $false
         }
@@ -68,11 +88,11 @@ try {
             if ($k3dInstalled) {
                 # Create k3s cluster
                 Write-Host "Creating k3s cluster 'shipyard'..." -ForegroundColor Yellow
-                try {
-                    & k3d cluster create shipyard --port "8080:80@loadbalancer" --port "8443:443@loadbalancer" 2>$null
+                & k3d cluster create shipyard --port "8080:80@loadbalancer" --port "8443:443@loadbalancer"
+                if ($LASTEXITCODE -eq 0) {
                     Write-Host "k3d cluster 'shipyard' created successfully!" -ForegroundColor Green
                     Write-Host "Access your cluster with: kubectl cluster-info" -ForegroundColor Blue
-                } catch {
+                } else {
                     Write-Host "k3s cluster may already exist or Docker needs restart" -ForegroundColor Yellow
                 }
             }
@@ -102,4 +122,6 @@ try {
 } catch {
     Write-Host "Failed to install Shipyard CLI: $_" -ForegroundColor Red
     exit 1
+} finally {
+    Remove-Item -Force -ErrorAction SilentlyContinue $TEMP_BINARY, $TEMP_CHECKSUMS
 }

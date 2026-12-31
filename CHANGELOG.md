@@ -17,8 +17,13 @@ Deploy your apps once to get the redirect to HTTPS. From v0.1.0, their pods do n
 - `collect` and `health` say that the health is unknown when no check could run
 - The installer no longer says that it changed your shell config when it did not
 
+- The installer on Linux finishes without a terminal, for example in a script. An email for Let's Encrypt is now optional
+- The installer creates `/usr/local/bin` when a Mac does not have it
+
 ### Security
 
+- The installers check the CLI against the checksums of the release. A damaged download, or an error page, no longer replaces the version that you have
+- The installer no longer lets every account of the server read `/etc/rancher/k3s/k3s.yaml`, which gives every right on the cluster. **If you installed k3s with an older installer, run `sudo chmod 600 /etc/rancher/k3s/k3s.yaml`.** If someone may have copied the file, only [replacing the certificate authority of k3s](https://docs.k3s.io/cli/certificate) makes their copy useless
 - The CLI and the API are built with Go 1.27 and current versions of their dependencies: the scanner of the Go project finds no known vulnerability in them any more, against 42 in the CLI before. On a Mac, they need macOS 13 or later
 
 ## v0.1.0
