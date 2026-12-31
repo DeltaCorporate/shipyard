@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -35,18 +35,12 @@ export default function MonitoringPage() {
   const [apps, setApps] = useState<App[]>([])
   const [loading, setLoading] = useState(true)
   const [liveUpdates, setLiveUpdates] = useState(true)
-  const eventSourceRef = useRef<EventSource | null>(null)
 
   useEffect(() => {
     loadData()
-
-    if (liveUpdates) {
-      startLiveUpdates()
-    }
-
-    return () => {
-      stopLiveUpdates()
-    }
+    if (!liveUpdates) return
+    const interval = setInterval(loadData, 5000)
+    return () => clearInterval(interval)
   }, [liveUpdates])
 
   const loadData = async () => {
@@ -63,46 +57,6 @@ export default function MonitoringPage() {
       console.error('Failed to load monitoring data:', err)
     } finally {
       setLoading(false)
-    }
-  }
-
-  const startLiveUpdates = () => {
-    try {
-      const eventSource = api.createMonitoringStream()
-
-      eventSource.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data)
-          setApps(data || [])
-        } catch (err) {
-          console.error('Failed to parse SSE data:', err)
-        }
-      }
-
-      eventSource.onerror = (error) => {
-        console.warn('SSE connection failed, falling back to polling')
-        eventSource.close()
-        // Fallback to polling every 5 seconds
-        const pollInterval = setInterval(() => {
-          loadData()
-        }, 5000)
-        // Store interval ID for cleanup
-        ;(eventSourceRef.current as any) = {
-          close: () => clearInterval(pollInterval),
-          isPollInterval: true
-        }
-      }
-
-      eventSourceRef.current = eventSource
-    } catch (err) {
-      console.error('Failed to start live updates:', err)
-    }
-  }
-
-  const stopLiveUpdates = () => {
-    if (eventSourceRef.current) {
-      eventSourceRef.current.close()
-      eventSourceRef.current = null
     }
   }
 

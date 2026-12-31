@@ -59,6 +59,10 @@ jobs:
           go test -v -race -coverprofile=coverage-cli.out -covermode=atomic ./...
           go tool cover -func=coverage-cli.out
 
+      - name: Run API unit tests
+        working-directory: api
+        run: go test -race ./...
+
       - name: Upload CLI coverage
         uses: codecov/codecov-action@v3
         with:

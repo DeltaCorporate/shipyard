@@ -5,6 +5,9 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/shipyard/cli/pkg/config"
 	_ "modernc.org/sqlite"
@@ -26,7 +29,34 @@ func NewDB() (*DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to get database path: %w", err)
 	}
+	db, err := open(dbPath)
+	if err != nil {
+		return nil, err
+	}
+	config.Protect(dbPath, 0600)
+	if err := db.removeStoredSecrets(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("failed to remove the secrets of older versions from %s: %w", dbPath, err)
+	}
+	return db, nil
+}
 
+// OpenDB opens an existing database at another place.
+func OpenDB(path string) (*DB, error) {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	if strings.Contains(path, "?") {
+		return nil, fmt.Errorf("%s: SQLite cannot open a path with a question mark", path)
+	}
+	if _, err := os.Stat(path); err != nil {
+		return nil, err // SQLite would create an empty one
+	}
+	return open(path)
+}
+
+func open(dbPath string) (*DB, error) {
 	// Open database connection
 	// Another command may be writing: wait for it instead of failing
 	conn, err := sql.Open("sqlite", dbPath+"?_pragma=busy_timeout(10000)")
@@ -47,10 +77,6 @@ func NewDB() (*DB, error) {
 	// Initialize schema
 	if err := db.initSchema(); err != nil {
 		return nil, fmt.Errorf("failed to initialize schema: %w", err)
-	}
-	config.Protect(dbPath, 0600)
-	if err := db.removeStoredSecrets(); err != nil {
-		return nil, fmt.Errorf("failed to remove the secrets of older versions from %s: %w", dbPath, err)
 	}
 
 	return db, nil

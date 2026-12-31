@@ -9,7 +9,7 @@ RESTful API backend for Shipyard web dashboard. Built with Go, exposes monitorin
 - 🚨 Alerts management
 - 📱 RESTful endpoints
 - 🗄️ SQLite database integration
-- 🔐 CORS enabled for web dashboard
+- 🔐 Local by default, with a token for any other access
 
 ## Quick Start
 
@@ -26,16 +26,18 @@ RESTful API backend for Shipyard web dashboard. Built with Go, exposes monitorin
 ./stop-api.sh
 ```
 
-### Option 2: Utiliser le binaire directement
+### Option 2: Compiler puis utiliser le binaire
 
 ```bash
+go build -o shipyard-api .
+
 # Démarrer l'API
 ./shipyard-api
 
 # Avec port personnalisé
 ./shipyard-api -port 9000
 
-# Avec base de données personnalisée
+# Avec une autre base de données existante
 ./shipyard-api -db /path/to/shipyard.db
 ```
 
@@ -147,6 +149,7 @@ Mark an alert as acknowledged.
 The `/api/monitoring/stream` endpoint provides real-time updates:
 
 ```javascript
+// EventSource cannot send a token: with SHIPYARD_API_TOKEN, call /api/monitoring/summary regularly
 const eventSource = new EventSource('http://localhost:8080/api/monitoring/stream');
 
 eventSource.onmessage = (event) => {
@@ -186,24 +189,6 @@ go build -ldflags="-s -w" -o shipyard-api .
 
 ## Deployment
 
-### Docker
-
-```dockerfile
-FROM golang:1.21-alpine AS builder
-WORKDIR /app
-COPY go.* ./
-RUN go mod download
-COPY . .
-RUN go build -ldflags="-s -w" -o shipyard-api .
-
-FROM alpine:latest
-RUN apk --no-cache add ca-certificates
-WORKDIR /root/
-COPY --from=builder /app/shipyard-api .
-EXPOSE 8080
-CMD ["./shipyard-api"]
-```
-
 ### Systemd
 
 ```ini
@@ -214,7 +199,9 @@ After=network.target
 [Service]
 Type=simple
 User=shipyard
-ExecStart=/usr/local/bin/shipyard-api -port 8080
+# Contains SHIPYARD_API_TOKEN=..., readable by root only
+EnvironmentFile=/etc/shipyard-api.env
+ExecStart=/usr/local/bin/shipyard-api -host 127.0.0.1 -port 8080
 Restart=always
 
 [Install]
@@ -223,15 +210,32 @@ WantedBy=multi-user.target
 
 ## Configuration
 
-Environment variables:
+| Option | Meaning | Default |
+|---|---|---|
+| `-host` | Address to listen on | `127.0.0.1` |
+| `-port` | Port | `8080` |
+| `-db` | Path to another existing database | `~/.shipyard/manifests/shipyard.db` |
+| `-origins` | Addresses of the dashboards, separated by commas | `http://localhost:3000,http://localhost:3001` |
+
+`SHIPYARD_API_TOKEN` is an environment variable, so that the token does not show in the list of processes.
+
+## Access
+
+By default, the API only listens on this machine, and refuses requests from web pages that are not in `-origins`.
+
+To open it to other machines, set a token. The API refuses to start without one:
 
 ```bash
-# Port (default: 8080)
-PORT=8080
+export SHIPYARD_API_TOKEN=$(openssl rand -hex 32)
+./shipyard-api -host 0.0.0.0 -origins https://dashboard.example.com
 
-# Database path (default: ~/.shipyard/shipyard.db)
-DB_PATH=/path/to/shipyard.db
+curl -H "Authorization: Bearer $SHIPYARD_API_TOKEN" http://your-server:8080/api/apps
 ```
+
+Every request without the token gets a 401, except `/api/health`, which only says that the API runs.
+
+- **Use HTTPS**: over plain HTTP, others on the network can read the token. Put the API behind a reverse proxy such as Caddy or nginx
+- **Set the token behind a proxy too**, even with `-host 127.0.0.1`: requests then come from this machine, and the API cannot tell who sent them
 
 ## Development
 
@@ -251,14 +255,6 @@ go fmt ./...
 - [gorilla/mux](https://github.com/gorilla/mux) - HTTP router
 - [rs/cors](https://github.com/rs/cors) - CORS middleware
 - shipyard/cli - Reuses database and monitoring logic
-
-## CORS Configuration
-
-The API allows requests from:
-- `http://localhost:3000`
-- `http://localhost:3001`
-
-Add more origins in `main.go` if needed.
 
 ## License
 
