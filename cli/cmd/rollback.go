@@ -61,12 +61,27 @@ func runRollback(targetIdentifier string) error {
 		return err
 	}
 
+	client, err := k8s.NewClient()
+	if err != nil {
+		return fmt.Errorf("failed to create k8s client: %w", err)
+	}
+
 	// Load version manager
 	versionManager := manifests.NewVersionManager(config.App.Name)
 
 	var targetVersion *manifests.DeploymentVersion
 
 	if targetIdentifier == "" {
+		// "Previous" means nothing if someone deployed from another machine since then
+		running, err := client.RunningVersion(config.App.GetDNSName(), config.App.GetNamespace())
+		if err != nil {
+			return err
+		}
+		if running != "" {
+			if _, err := versionManager.GetVersionByIdentifier(running); err != nil {
+				return fmt.Errorf("the cluster runs %s, which was not deployed from this machine: give a version instead of --previous", running)
+			}
+		}
 		targetVersion, err = versionManager.PreviousVersion()
 		if err != nil {
 			return err
@@ -110,12 +125,6 @@ func runRollback(targetIdentifier string) error {
 	}
 
 	// Generate manifests with rollback version
-	client, err := k8s.NewClient()
-	if err != nil {
-		// Mark rollback as failed
-		newVersionManager.UpdateVersionError(rollbackVersion.Version, err.Error())
-		return fmt.Errorf("failed to create k8s client: %w", err)
-	}
 	generator := manifests.NewGeneratorWithVersion(config, rollbackVersion)
 	if err := generator.KeepRegistrySecrets(client); err != nil {
 		newVersionManager.UpdateVersionError(rollbackVersion.Version, err.Error())
@@ -124,6 +133,12 @@ func runRollback(targetIdentifier string) error {
 
 	if rollbackPrevious {
 		generator.DoNotAsk()
+	}
+	generator.Restore(targetVersion.Live)
+	if targetVersion.Live != nil {
+		for name := range targetVersion.Live.PullSecrets {
+			client.UsePullSecret(name)
+		}
 	}
 
 	fmt.Printf("📦 Generating rollback manifests...\n")
@@ -159,7 +174,7 @@ func runRollback(targetIdentifier string) error {
 		fmt.Printf("⚠️  Warning: failed to update version status: %v\n", err)
 	}
 
-	saveDigest(client, newVersionManager, config, rollbackVersion.Version)
+	saveLive(client, newVersionManager, config, rollbackVersion.Version)
 
 	fmt.Printf("✅ Rollback successful!\n")
 	fmt.Printf("   Rolled back from current to %s (%s)\n", targetVersion.Version, targetVersion.ImageTag)
@@ -200,8 +215,7 @@ func runRollbackInteractive() error {
 	}
 
 	if len(versions) == 0 {
-		fmt.Println("📋 No deployment history found")
-		return nil
+		return fmt.Errorf("no deployment of %s worked yet", config.App.Name)
 	}
 
 	// Display deployment options
@@ -267,7 +281,9 @@ func runRollbackInteractive() error {
 	// Confirm rollback
 	fmt.Print("\n⚠️  Are you sure you want to rollback? (y/N): ")
 	var confirm string
-	fmt.Scanln(&confirm)
+	if _, err := fmt.Scanln(&confirm); errors.Is(err, io.EOF) {
+		return fmt.Errorf("nobody can answer here: give a version, or use --previous")
+	}
 
 	if strings.ToLower(strings.TrimSpace(confirm)) != "y" {
 		fmt.Println("❌ Rollback cancelled")

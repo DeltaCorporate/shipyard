@@ -100,7 +100,7 @@ func runReleases() error {
 		fmt.Printf("   shipyard rollback v1234567890      # Rollback to specific version\n")
 		fmt.Printf("   shipyard rollback v1.2.3           # Rollback to specific image tag\n")
 	}
-	fmt.Printf("   shipyard rollback                   # Rollback to latest successful\n")
+	fmt.Printf("   shipyard rollback --previous        # Rollback to the previous one that worked\n")
 
 	return nil
 }

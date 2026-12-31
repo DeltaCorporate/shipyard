@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/shipyard/cli/pkg/database"
+	"github.com/shipyard/cli/pkg/k8s"
 )
 
 // DeploymentVersion represents a deployment version (keeping same struct)
@@ -24,6 +25,7 @@ type DeploymentVersion struct {
 	RollbackTo   string     `json:"rollback_to,omitempty"`
 	CompletedAt  *time.Time `json:"completed_at,omitempty"`
 	ErrorMessage string     `json:"error_message,omitempty"`
+	Live         *LiveState `json:"-"` // only GetVersionByIdentifier reads it. nil: not known
 }
 
 // VersionGenerator is a function that generates a version string
@@ -76,7 +78,7 @@ func (vm *VersionManager) GenerateVersion(config *Config) (*DeploymentVersion, e
 		Version:    version,
 		Image:      config.App.Image,
 		ImageTag:   imageTag,
-		ImageHash:  imageDigest(config.App.Image), // SaveDigest adds the one that the cluster pulled
+		ImageHash:  imageDigest(config.App.Image), // SaveLive adds the one that the cluster pulled
 		Timestamp:  now,
 		Config:     config,
 		ConfigHash: configHash,
@@ -359,6 +361,11 @@ func (vm *VersionManager) GetVersionByIdentifier(identifier string) (*Deployment
 		return nil, fmt.Errorf("failed to unmarshal config: %w", err)
 	}
 	version.Config = &config
+	var saved struct{ Live *LiveState }
+	if err := json.Unmarshal([]byte(configJSON), &saved); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal config: %w", err)
+	}
+	version.Live = saved.Live
 
 	// Handle nullable fields
 	if rollbackTo != nil {
@@ -488,24 +495,40 @@ func (vm *VersionManager) Close() error {
 	return vm.db.Close()
 }
 
-// SaveDigest keeps the digest of the image that the cluster runs for a version.
-func (vm *VersionManager) SaveDigest(version, digest string) error {
-	_, err := vm.db.GetConnection().Exec(`
-		UPDATE deployments SET image_hash = ?
-		WHERE version = ? AND app_id = (SELECT id FROM apps WHERE name = ?)`, digest, version, vm.appName)
+// LiveState is what the cluster ran for a version and that its paas.yaml does not tell. A rollback
+// restores it. It has no credentials.
+type LiveState struct {
+	Domains     []string // with those of "shipyard domain add"
+	PullSecrets map[string]k8s.RegistryAccount
+}
+
+// SaveLive keeps what the cluster runs for a version. The digest can be "".
+func (vm *VersionManager) SaveLive(version, digest string, live *LiveState) error {
+	data, err := json.Marshal(live)
 	if err != nil {
-		return fmt.Errorf("failed to save the digest of the image: %w", err)
+		return err
+	}
+	// Inside config_json, because older versions of Shipyard ignore it there
+	_, err = vm.db.GetConnection().Exec(`
+		UPDATE deployments SET image_hash = ?, config_json = json_set(config_json, '$.Live', json(?))
+		WHERE version = ? AND app_id = (SELECT id FROM apps WHERE name = ?)`, digest, string(data), version, vm.appName)
+	if err != nil {
+		return fmt.Errorf("failed to save the state of the deployment: %w", err)
 	}
 	return nil
 }
 
-// PreviousVersion returns the last deployment that worked before the latest one.
+// PreviousVersion returns where "rollback --previous" goes: the last deployment that worked, or
+// the one before when the latest deployment itself worked. A rollback that failed starts again.
 func (vm *VersionManager) PreviousVersion() (*DeploymentVersion, error) {
 	versions, err := vm.ListVersions(0)
 	if err != nil {
 		return nil, err
 	}
 	for i, version := range versions {
+		if i == 0 && version.Status != "success" && version.RollbackTo != "" {
+			return vm.GetVersionByIdentifier(version.RollbackTo)
+		}
 		if i > 0 && version.Status == "success" {
 			return vm.GetVersionByIdentifier(version.Version)
 		}

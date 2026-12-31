@@ -268,7 +268,7 @@ func (c *Client) rolloutError(deployment *appsv1.Deployment, pods []corev1.Pod, 
 		}
 	}
 	if previous > 0 {
-		text.WriteString("\n   The previous version still answers. To cancel this one, run: shipyard rollback")
+		text.WriteString("\n   The previous version still answers. To cancel this one, run: shipyard rollback --previous")
 	}
 	return fmt.Errorf("%s", text.String())
 }

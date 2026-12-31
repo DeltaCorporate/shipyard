@@ -19,6 +19,18 @@ func (g *Generator) UpdateIngress() error {
 	}
 	defer domainManager.Close()
 
+	if g.restored != nil {
+		if err := domainManager.SyncDomainsFromConfig(g.config.App.Name, g.restored.Domains); err != nil {
+			return fmt.Errorf("failed to restore the domains: %w", err)
+		}
+		return g.GenerateIngress()
+	}
+	if g.rollback && g.config.Domains == nil {
+		fmt.Println("⚠️  The domains of this version are not known: those of now stay")
+		_, err := g.writeIngress(domainManager)
+		return err
+	}
+
 	// "domains: []" removes them all
 	if g.config.Domains != nil {
 		if err := domainManager.SyncDomainsFromConfig(g.config.App.Name, g.config.Domains); err != nil {

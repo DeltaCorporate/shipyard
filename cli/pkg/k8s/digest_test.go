@@ -22,6 +22,7 @@ func TestRunningDigest(t *testing.T) {
 	}{
 		{"docker hub", "nginx:latest", []string{"docker.io/library/nginx@" + a}, a},
 		{"user of docker hub", "me/blog", []string{"docker.io/me/blog@" + a, "docker.io/me/blog@" + a}, a},
+		{"docker hub with its name", "docker.io/nginx:1", []string{"docker.io/library/nginx@" + a}, a},
 		{"registry with a port", "localhost:5000/blog:1", []string{"localhost:5000/blog@" + a}, a},
 		{"docker runtime", "ghcr.io/me/blog:1", []string{"docker-pullable://ghcr.io/me/blog@" + a}, a},
 		{"imported", "me/blog:1", []string{a}, ""},

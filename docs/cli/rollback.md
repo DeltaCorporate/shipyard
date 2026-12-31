@@ -25,7 +25,9 @@ shipyard rollback [version|image-tag] [flags]
 
 ## What Comes Back
 
-A rollback restores the whole configuration of the version: environment variables, resources, scaling, health checks, service and domains. It also restores the exact image. Shipyard saves its digest at each deployment, so you get the same image even if a tag such as `latest` moved since then.
+A rollback restores the whole configuration of the version: environment variables, resources, scaling, health checks, service, domains and registries. It also restores the exact image. Shipyard saves its digest at each deployment, so you get the same image even if a tag such as `latest` moved since then.
+
+The domains are those that the app had then, including those of `shipyard domain add`. The registries are saved without their password: this machine must still have the credentials of the registry, or the rollback stops before it changes anything. For versions deployed before v0.1.1, Shipyard does not know them. The app then keeps its current registries and, if the `paas.yaml` of the version had no `domains`, its current domains.
 
 Some things do not come back:
 
@@ -103,7 +105,13 @@ v1703118000    myapp:v1.1.0    success   2024-01-15 13:15:00
 
 ### Target Selection
 
-`--previous` and the list only offer deployments that worked. Run `--previous` twice, and you are back to where you were.
+`--previous` and the list only offer deployments that worked. Run `--previous` twice, and you are back to where you were. If a rollback fails, running it again tries the same version again.
+
+After a deploy that failed, `--previous` applies again the last version that worked. If that version still runs, nothing changes for your users.
+
+If someone deployed the app from another machine since your last deploy, `--previous` stops: this machine does not know what came before.
+
+In CI/CD mode, Shipyard only knows the images that it deployed itself. If your pipeline changes the image with `kubectl`, `--previous` can restore an older one: use your pipeline to go back instead.
 
 In a script, where nobody can answer, `shipyard rollback` alone is an error.
 
@@ -200,7 +208,7 @@ fi
 ### No Successful Deployments
 
 ```
-Error: failed to find successful deployment
+Error: no deployment worked before the latest one
 ```
 
 This means all previous deployments failed. Check deployment history:

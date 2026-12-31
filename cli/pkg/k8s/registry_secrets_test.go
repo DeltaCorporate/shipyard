@@ -8,8 +8,10 @@ import (
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
 )
 
@@ -66,39 +68,61 @@ func TestUpdateCopiedSecrets(t *testing.T) {
 
 func TestCleanRegistrySecrets(t *testing.T) {
 	const old = 2 * time.Hour
-	objects := func(namespace string) *Client {
-		return &Client{namespace: namespace, clientset: fake.NewSimpleClientset(
-			appWith(namespace, "blog", "blog-registry-secret"),
-			&corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "default"}, ImagePullSecrets: pulls("copy-of-the-account")},
-			pullSecret(namespace, "blog-registry-secret", "", managedBy("blog"), false, 0),
-			pullSecret(namespace, "blog-registry-secret-2", "", managedBy("blog"), false, 0),
-			pullSecret(namespace, "shop-registry-secret", "", managedBy("shop"), false, old),
-			pullSecret(namespace, "new-registry-secret", "", managedBy("new"), false, time.Minute),
-			pullSecret(namespace, "copy", "", nil, true, old),
-			pullSecret(namespace, "copy-of-the-account", "", nil, true, old),
-			pullSecret(namespace, "of-the-user", "", nil, false, old),
-		)}
-	}
-	all := []string{"blog-registry-secret", "blog-registry-secret-2", "copy", "copy-of-the-account", "new-registry-secret", "of-the-user", "shop-registry-secret"}
-	for namespace, want := range map[string][]string{
-		"blog":    {"blog-registry-secret", "copy-of-the-account", "new-registry-secret", "of-the-user"},
-		"default": all,
+	blog := appWith("blog", "blog", "blog-registry-secret")
+	blog.Labels = managedBy("blog")
+	build := &batchv1.CronJob{ObjectMeta: metav1.ObjectMeta{Namespace: "blog", Name: "build"}}
+	build.Spec.JobTemplate.Spec.Template.Spec.Volumes = []corev1.Volume{{Name: "auth",
+		VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: "blog-registry-secret-2"}}}}
+	stopping := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: "blog", Name: "old", Labels: map[string]string{"app": "blog"},
+		DeletionTimestamp: &metav1.Time{Time: time.Now()}, Finalizers: []string{"test"}},
+		Spec: corev1.PodSpec{ImagePullSecrets: pulls("blog-registry-secret-2")}}
+	shop := deployment("blog", "shop", true)
+
+	for _, tc := range []struct {
+		name  string
+		extra []runtime.Object
+		want  []string
+	}{
+		{"only the app", nil, []string{"blog-registry-secret", "copy-of-the-account", "recent-copy"}},
+		{"a job mounts a secret", []runtime.Object{build},
+			[]string{"blog-registry-secret", "blog-registry-secret-2", "copy", "copy-of-the-account", "copy-of-v0.0.57", "recent-copy"}},
+		{"another app", []runtime.Object{shop},
+			[]string{"blog-registry-secret", "copy", "copy-of-the-account", "copy-of-v0.0.57", "recent-copy"}},
+		{"a secret of the user", []runtime.Object{pullSecret("blog", "of-the-user", "", nil, false, old)},
+			[]string{"blog-registry-secret", "copy", "copy-of-the-account", "copy-of-v0.0.57", "of-the-user", "recent-copy"}},
 	} {
-		c := objects(namespace)
-		if err := c.cleanRegistrySecrets("blog"); err != nil {
-			t.Fatal(err)
-		}
-		list, err := c.clientset.CoreV1().Secrets(namespace).List(context.TODO(), metav1.ListOptions{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		var got []string
-		for _, s := range list.Items {
-			got = append(got, s.Name)
-		}
-		sort.Strings(got)
-		if !reflect.DeepEqual(got, want) {
-			t.Errorf("%s: %v are left, want %v", namespace, got, want)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			c := deleteClient("blog", append([]runtime.Object{blog, stopping,
+				&corev1.ServiceAccount{TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "ServiceAccount"},
+					ObjectMeta: metav1.ObjectMeta{Namespace: "blog", Name: "default"}, ImagePullSecrets: pulls("copy-of-the-account")},
+				pullSecret("default", "copy-of-v0.0.57", "same", nil, false, old),
+				pullSecret("blog", "copy-of-v0.0.57", "same", nil, false, old),
+				pullSecret("blog", "blog-registry-secret", "", managedBy("blog"), false, 0),
+				pullSecret("blog", "blog-registry-secret-2", "", managedBy("blog"), false, 0),
+				pullSecret("blog", "copy", "", nil, true, old),
+				pullSecret("blog", "recent-copy", "", nil, true, time.Minute),
+				pullSecret("blog", "copy-of-the-account", "", nil, true, old),
+			}, tc.extra...)...)
+			if err := c.cleanRegistrySecrets("blog"); err != nil {
+				t.Fatal(err)
+			}
+			list, err := c.clientset.CoreV1().Secrets("blog").List(context.TODO(), metav1.ListOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, s := range list.Items {
+				got = append(got, s.Name)
+			}
+			sort.Strings(got)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("%v are left, want %v", got, tc.want)
+			}
+		})
+	}
+
+	c := deleteClient("default", pullSecret("default", "copy", "", nil, true, old))
+	if err := c.cleanRegistrySecrets("blog"); err != nil || !c.hasSecret(t, "default", "copy") {
+		t.Errorf("a secret of the default namespace is gone, %v", err)
 	}
 }

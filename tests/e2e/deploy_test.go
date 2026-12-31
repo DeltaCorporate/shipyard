@@ -215,7 +215,13 @@ func TestRollbackRestoresEverything(t *testing.T) {
 
 	// No other test runs these two: the cluster gives an image a single name
 	tagAs("traefik/whoami:v1.10.0")
-	dir := u.app(name, config("blue", oldHost))
+	added := "added-" + name + ".test"
+	dir := u.app(name, strings.Replace(config("blue", oldHost), "domains: ["+oldHost+"]\n", "", 1)) // not in paas.yaml
+	for _, host := range []string{oldHost, added} {
+		if _, err := u.shipyard(dir, time.Minute, "domain", "add", host); err != nil {
+			t.Fatal(err)
+		}
+	}
 	u.mustDeploy(dir)
 	before := running()
 	if !strings.Contains(before, "@sha256:") || !strings.Contains(before, " blue 32Mi") {
@@ -240,7 +246,7 @@ func TestRollbackRestoresEverything(t *testing.T) {
 		}
 		return nil
 	}))
-	check(t, expectHosts(name, oldHost))
+	check(t, expectHosts(name, added, oldHost))
 	check(t, expectServedBy(oldHost, name))
 }
 
@@ -304,9 +310,23 @@ func TestRegistryCredentials(t *testing.T) {
 	expectOnly("first-token")
 
 	registerAs("second", "second-token")
-	u.input = ""
+	u.input = "1\n" // another account is never taken without asking
 	u.app(name, strings.Replace(whoami(name, image, 80, ""), "32Mi", "40Mi", 1)) // new pods, which pull again
 	u.mustDeploy(dir)
+	expectOnly("second-token") // another account was chosen
+	registerAs("second", "second-token")
+
+	// A public image needs no secret, and a rollback brings back that of the private one
+	u.input = "0\n"
+	u.app(name, whoami(name, imageV1, 80, ""))
+	u.mustDeploy(dir)
+	if got := secrets(); got != "" {
+		t.Errorf("registry secrets of a public image: %s", got)
+	}
+	u.input = ""
+	if _, err := u.shipyard(dir, 2*time.Minute, "rollback", "--previous"); err != nil {
+		t.Fatal(err)
+	}
 	expectOnly("second-token")
 }
 

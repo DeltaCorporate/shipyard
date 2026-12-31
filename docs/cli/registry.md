@@ -195,9 +195,9 @@ Check that you have write permissions to the Shipyard data directory.
 
 When you run `shipyard deploy`, the CLI asks which registries the app needs. It then writes one Kubernetes `imagePullSecret` for each of them, in the namespace of the app only.
 
-When you press Enter, or when nobody can answer, for example in a pipeline, the app keeps the registries of its last deploy. Their secrets get the credentials saved on this machine: after `shipyard registry add` with a new token, deploy each app that uses it.
+When you press Enter, or when nobody can answer, for example in a pipeline, the app keeps the registries of its last deploy. Their secrets get the token saved on this machine, if it is for the same account and not older: after `shipyard registry add` with a new token, deploy each app that uses it.
 
-You can also create a registry secret yourself in the `default` namespace. Shipyard copies it to the namespace of an app that refers to it, and updates the copy at each deploy. The other secrets of `default` stay there.
+You can also create a registry secret yourself in the `default` namespace. Shipyard copies it to the namespace of an app when the app, or the default service account of its namespace, refers to it. It updates its copy at each deploy. The other secrets of `default` stay there.
 
 ## Examples
 

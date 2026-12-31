@@ -43,12 +43,14 @@ func fullRepository(image string) string {
 	if colon := strings.LastIndex(image, ":"); colon > strings.LastIndex(image, "/") {
 		image = image[:colon]
 	}
-	registry, _, found := strings.Cut(image, "/")
+	registry, rest, found := strings.Cut(image, "/")
 	switch {
 	case !found:
 		return "docker.io/library/" + image
+	case registry == "docker.io" || registry == "index.docker.io":
+		return fullRepository(rest)
 	case !strings.ContainsAny(registry, ".:") && registry != "localhost":
 		return "docker.io/" + image
 	}
-	return strings.Replace(image, "index.docker.io/", "docker.io/", 1)
+	return image
 }

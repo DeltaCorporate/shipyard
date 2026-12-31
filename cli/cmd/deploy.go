@@ -5,6 +5,7 @@ import (
 	"log"
 	"strings"
 
+	"github.com/shipyard/cli/pkg/domains"
 	"github.com/shipyard/cli/pkg/k8s"
 	"github.com/shipyard/cli/pkg/manifests"
 	versionpkg "github.com/shipyard/cli/pkg/version"
@@ -57,35 +58,45 @@ func selectImage(flag, configured, deployed string, cicd bool) (string, error) {
 	return image, nil
 }
 
-// saveDigest keeps the exact image of a deployment for later rollbacks.
-func saveDigest(client *k8s.Client, versions *manifests.VersionManager, config *manifests.Config, version string) {
-	digest, err := client.RunningDigest(config.App.GetDNSName(), config.App.GetNamespace(), config.App.Image)
-	if err == nil && digest != "" {
-		err = versions.SaveDigest(version, digest)
-	}
+// saveLive keeps what the cluster runs for later rollbacks.
+func saveLive(client *k8s.Client, versions *manifests.VersionManager, config *manifests.Config, version string) {
+	name, namespace := config.App.GetDNSName(), config.App.GetNamespace()
+	err := func() error {
+		digest, err := client.RunningDigest(name, namespace, config.App.Image)
+		if err != nil {
+			return err
+		}
+		secrets, err := client.GetImagePullSecrets(name, namespace)
+		if err != nil {
+			return err
+		}
+		live := &manifests.LiveState{Domains: []string{}, PullSecrets: map[string]k8s.RegistryAccount{}}
+		if live.PullSecrets, err = client.RegistryAccounts(name, namespace, secrets); err != nil {
+			return err
+		}
+		domainManager, err := domains.NewManager()
+		if err != nil {
+			return err
+		}
+		defer domainManager.Close()
+		current, err := domainManager.GetDomainsForApp(config.App.Name)
+		if err != nil {
+			return err
+		}
+		for _, domain := range current {
+			live.Domains = append(live.Domains, domain.Hostname)
+		}
+		return versions.SaveLive(version, digest, live)
+	}()
 	if err != nil {
-		fmt.Printf("⚠️  Warning: a rollback to this version will use its tag, because its digest is not known: %v\n", err)
+		fmt.Printf("⚠️  Warning: a later rollback to this version may not find its exact image, domains and registries: %v\n", err)
 	}
 }
 
-func runDeploy() error {
-	// Check for updates (non-blocking)
-	go versionpkg.NotifyIfUpdateAvailable(versionpkg.Current)
-
-	fmt.Println("🚀 Starting deployment...")
-
-	// 1. Parse paas.yaml configuration
-	config, err := loadValidConfig("paas.yaml")
-	if err != nil {
-		return err
-	}
-
-	client, err := k8s.NewClient()
-	if err != nil {
-		return fmt.Errorf("failed to create k8s client: %w", err)
-	}
-
+// chooseImage sets the image to deploy, from --image, paas.yaml or, in CI/CD mode, the cluster.
+func chooseImage(client *k8s.Client, config *manifests.Config) error {
 	deployed := ""
+	var err error
 	if config.CICD.Enabled && deployImage == "" {
 		deployed, err = client.GetDeployedImage(config.App.GetDNSName(), config.App.GetNamespace())
 		if err != nil {
@@ -106,9 +117,36 @@ func runDeploy() error {
 	if deployed != "" && image == deployed {
 		client.ExpectImage(image)
 	}
+	return nil
+}
 
-	// 2. Create version manager and generate new version
+func runDeploy() error {
+	// Check for updates (non-blocking)
+	go versionpkg.NotifyIfUpdateAvailable(versionpkg.Current)
+
+	fmt.Println("🚀 Starting deployment...")
+
+	// 1. Parse paas.yaml configuration
+	config, err := loadValidConfig("paas.yaml")
+	if err != nil {
+		return err
+	}
+
+	client, err := k8s.NewClient()
+	if err != nil {
+		return fmt.Errorf("failed to create k8s client: %w", err)
+	}
+
 	versionManager := manifests.NewVersionManager(config.App.Name)
+	if err := chooseImage(client, config); err != nil {
+		// "rollback --previous" must see that the version before this deploy still runs
+		if failed, saveErr := versionManager.GenerateVersion(config); saveErr == nil && versionManager.SaveVersion(failed) == nil {
+			versionManager.UpdateVersionError(failed.Version, err.Error())
+		}
+		return err
+	}
+
+	// 2. Generate a new version
 	deployVersion, err := versionManager.GenerateVersion(config)
 	if err != nil {
 		return fmt.Errorf("failed to generate version: %w", err)
@@ -162,7 +200,7 @@ func runDeploy() error {
 		fmt.Printf("⚠️  Warning: failed to update version status: %v\n", err)
 	}
 
-	saveDigest(client, versionManager, config, deployVersion.Version)
+	saveLive(client, versionManager, config, deployVersion.Version)
 
 	fmt.Printf("✅ Deployment successful!\n")
 	fmt.Printf("   App: %s\n", config.App.Name)

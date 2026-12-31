@@ -39,6 +39,24 @@ type Client struct {
 	config        *rest.Config
 	namespace     string
 	expectedImage string
+	pullSecrets   []string
+}
+
+// UsePullSecret tells the next apply that the app is going to use a registry secret.
+func (c *Client) UsePullSecret(name string) {
+	c.pullSecrets = append(c.pullSecrets, name)
+}
+
+// RunningVersion returns the version of Shipyard that the Deployment of an app comes from, or "".
+func (c *Client) RunningVersion(name, namespace string) (string, error) {
+	deployment, err := c.clientset.AppsV1().Deployments(namespace).Get(context.TODO(), name, metav1.GetOptions{})
+	if k8serrors.IsNotFound(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("failed to get deployment %s: %w", name, err)
+	}
+	return deployment.Annotations["shipyard.version"], nil
 }
 
 // ExpectImage makes the next apply fail if the Deployment no longer asks for this image: the

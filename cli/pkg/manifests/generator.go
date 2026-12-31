@@ -20,9 +20,10 @@ type Generator struct {
 	imagePullSecrets []string           // Registry secrets for private images
 	deployedSecrets  []string           // Those of the running version
 	quiet            bool               // Keep them without asking
-	// The registry of each of them that Shipyard wrote for this app
-	deployedRegistries map[string]string
-	secrets            []runtime.Object // For the cluster only: they never touch the disk
+	deployedAccounts map[string]k8s.RegistryAccount
+	rollback         bool
+	restored         *LiveState       // of the version of the rollback, nil when it is not known
+	secrets          []runtime.Object // For the cluster only: they never touch the disk
 }
 
 // NewGenerator creates a new manifest generator
@@ -59,6 +60,12 @@ func NewGeneratorWithVersion(cfg *Config, version *DeploymentVersion) *Generator
 	}
 }
 
+// Restore prepares a rollback to a version that had this state. nil means that it is not known:
+// the app then keeps its registry secrets, and its domains if the paas.yaml of the version had none.
+func (g *Generator) Restore(live *LiveState) {
+	g.rollback, g.restored = true, live
+}
+
 // DoNotAsk keeps the registry secrets of the running version without any question.
 func (g *Generator) DoNotAsk() { g.quiet = true }
 
@@ -71,7 +78,7 @@ func (g *Generator) KeepRegistrySecrets(client *k8s.Client) error {
 		return err
 	}
 	g.deployedSecrets = secrets
-	g.deployedRegistries, err = client.SecretRegistries(name, namespace, secrets)
+	g.deployedAccounts, err = client.RegistryAccounts(name, namespace, secrets)
 	return err
 }
 
