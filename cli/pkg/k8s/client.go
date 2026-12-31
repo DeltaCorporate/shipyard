@@ -39,6 +39,24 @@ type Client struct {
 	config        *rest.Config
 	namespace     string
 	expectedImage string
+	pullSecrets   []string
+}
+
+// UsePullSecret tells the next apply that the app is going to use a registry secret.
+func (c *Client) UsePullSecret(name string) {
+	c.pullSecrets = append(c.pullSecrets, name)
+}
+
+// RunningVersion returns the version of Shipyard that the Deployment of an app comes from, or "".
+func (c *Client) RunningVersion(name, namespace string) (string, error) {
+	deployment, err := c.clientset.AppsV1().Deployments(namespace).Get(context.TODO(), name, metav1.GetOptions{})
+	if k8serrors.IsNotFound(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("failed to get deployment %s: %w", name, err)
+	}
+	return deployment.Annotations["shipyard.version"], nil
 }
 
 // ExpectImage makes the next apply fail if the Deployment no longer asks for this image: the
@@ -132,8 +150,7 @@ func (c *Client) ApplyManifests(appName, name, namespace string, secrets []byte)
 			return fmt.Errorf("failed to apply %s: %w", namespaceFile, err)
 		}
 	}
-	// Copy registry secrets from default before the pods need them
-	if err := c.CopyRegistrySecretsFromDefault(namespace); err != nil {
+	if err := c.updateCopiedSecrets(name, namespace); err != nil {
 		fmt.Printf("⚠️  Warning: failed to copy registry secrets: %v\n", err)
 	}
 
@@ -149,7 +166,13 @@ func (c *Client) ApplyManifests(appName, name, namespace string, secrets []byte)
 	if err := c.waitForRollout(name, namespace, 5*time.Minute); err != nil {
 		return fmt.Errorf("deployment failed to become ready: %w", err)
 	}
-	return c.InNamespace(namespace).applyRoutes(appName, name, appDir)
+	if err := c.InNamespace(namespace).applyRoutes(appName, name, appDir); err != nil {
+		return err
+	}
+	if err := c.InNamespace(namespace).cleanRegistrySecrets(name); err != nil {
+		fmt.Printf("⚠️  Warning: failed to remove old registry secrets: %v\n", err)
+	}
+	return nil
 }
 
 // applyManifestsFromDir applies all YAML files in a directory, except the ingress: see applyRoutes
@@ -550,48 +573,6 @@ func (c *Client) UpdateEndpointsIP(endpointsName, namespace, ip string, port int
 	_, err = c.clientset.CoreV1().Endpoints(namespace).Update(context.TODO(), endpoints, metav1.UpdateOptions{})
 	if err != nil {
 		return fmt.Errorf("failed to update endpoints %s: %w", endpointsName, err)
-	}
-
-	return nil
-}
-
-// CopyRegistrySecretsFromDefault copies the registry secrets that users created in the default
-// namespace to the target namespace. Those of Shipyard belong to a single app.
-func (c *Client) CopyRegistrySecretsFromDefault(targetNamespace string) error {
-	// Get all docker registry secrets from default namespace
-	secrets, err := c.clientset.CoreV1().Secrets("default").List(context.TODO(), metav1.ListOptions{
-		FieldSelector: "type=kubernetes.io/dockerconfigjson",
-	})
-	if err != nil {
-		return fmt.Errorf("failed to list secrets in default namespace: %w", err)
-	}
-
-	for _, secret := range secrets.Items {
-		if secret.Labels["managed-by"] == "shipyard" {
-			continue
-		}
-
-		// Create a copy in the target namespace
-		newSecret := &corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:        secret.Name,
-				Namespace:   targetNamespace,
-				Labels:      secret.Labels,
-				Annotations: map[string]string{copiedFromAnnotation: secret.Namespace},
-			},
-			Type: secret.Type,
-			Data: secret.Data,
-		}
-
-		// Try to create the secret, ignore if it already exists
-		_, err := c.clientset.CoreV1().Secrets(targetNamespace).Create(context.TODO(), newSecret, metav1.CreateOptions{})
-		if err != nil && !k8serrors.IsAlreadyExists(err) {
-			return fmt.Errorf("failed to copy secret %s to namespace %s: %w", secret.Name, targetNamespace, err)
-		}
-
-		if err == nil {
-			fmt.Printf("📋 Copied registry secret %s to namespace %s\n", secret.Name, targetNamespace)
-		}
 	}
 
 	return nil

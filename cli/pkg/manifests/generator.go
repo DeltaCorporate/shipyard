@@ -19,7 +19,12 @@ type Generator struct {
 	version          *DeploymentVersion // Add version tracking
 	imagePullSecrets []string           // Registry secrets for private images
 	deployedSecrets  []string           // Those of the running version
-	secrets          []runtime.Object   // For the cluster only: they never touch the disk
+	quiet            bool               // Keep them without asking
+	deployedAccounts map[string]k8s.RegistryAccount
+	rollback         bool
+	restored         *LiveState       // of the version of the rollback, nil when it is not known
+	restoredHosts    []string         // the domains that the rollback publishes, nil when they do not change
+	secrets          []runtime.Object // For the cluster only: they never touch the disk
 }
 
 // NewGenerator creates a new manifest generator
@@ -56,11 +61,25 @@ func NewGeneratorWithVersion(cfg *Config, version *DeploymentVersion) *Generator
 	}
 }
 
+// Restore prepares a rollback to a version that had this state. nil means that it is not known:
+// the app then keeps its registry secrets, and its domains if the paas.yaml of the version had none.
+func (g *Generator) Restore(live *LiveState) {
+	g.rollback, g.restored = true, live
+}
+
+// DoNotAsk keeps the registry secrets of the running version without any question.
+func (g *Generator) DoNotAsk() { g.quiet = true }
+
 // KeepRegistrySecrets reads the registry secrets of the running version. They stay when nobody
 // answers the question about registries, for example in a pipeline.
 func (g *Generator) KeepRegistrySecrets(client *k8s.Client) error {
-	secrets, err := client.GetImagePullSecrets(g.config.App.GetDNSName(), g.config.App.GetNamespace())
+	name, namespace := g.config.App.GetDNSName(), g.config.App.GetNamespace()
+	secrets, err := client.GetImagePullSecrets(name, namespace)
+	if err != nil {
+		return err
+	}
 	g.deployedSecrets = secrets
+	g.deployedAccounts, err = client.RegistryAccounts(name, namespace, secrets)
 	return err
 }
 

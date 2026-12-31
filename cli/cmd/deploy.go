@@ -57,24 +57,37 @@ func selectImage(flag, configured, deployed string, cicd bool) (string, error) {
 	return image, nil
 }
 
-func runDeploy() error {
-	// Check for updates (non-blocking)
-	go versionpkg.NotifyIfUpdateAvailable(versionpkg.Current)
-
-	fmt.Println("🚀 Starting deployment...")
-
-	// 1. Parse paas.yaml configuration
-	config, err := loadValidConfig("paas.yaml")
+// saveLive keeps what the cluster runs for later rollbacks.
+func saveLive(client *k8s.Client, versions *manifests.VersionManager, config *manifests.Config, version string) {
+	name, namespace := config.App.GetDNSName(), config.App.GetNamespace()
+	err := func() error {
+		digest, err := client.RunningDigest(name, namespace, config.App.Image)
+		if err != nil {
+			return err
+		}
+		secrets, err := client.GetImagePullSecrets(name, namespace)
+		if err != nil {
+			return err
+		}
+		live := &manifests.LiveState{}
+		if live.PullSecrets, err = client.RegistryAccounts(name, namespace, secrets); err != nil {
+			return err
+		}
+		// Not those of this machine: someone can have added one from another
+		if live.Domains, err = client.PublishedDomains(config.App.Name, name, namespace); err != nil {
+			return err
+		}
+		return versions.SaveLive(version, digest, live)
+	}()
 	if err != nil {
-		return err
+		fmt.Printf("⚠️  Warning: a later rollback to this version may not find its exact image, domains and registries: %v\n", err)
 	}
+}
 
-	client, err := k8s.NewClient()
-	if err != nil {
-		return fmt.Errorf("failed to create k8s client: %w", err)
-	}
-
+// chooseImage sets the image to deploy, from --image, paas.yaml or, in CI/CD mode, the cluster.
+func chooseImage(client *k8s.Client, config *manifests.Config) error {
 	deployed := ""
+	var err error
 	if config.CICD.Enabled && deployImage == "" {
 		deployed, err = client.GetDeployedImage(config.App.GetDNSName(), config.App.GetNamespace())
 		if err != nil {
@@ -95,9 +108,36 @@ func runDeploy() error {
 	if deployed != "" && image == deployed {
 		client.ExpectImage(image)
 	}
+	return nil
+}
 
-	// 2. Create version manager and generate new version
+func runDeploy() error {
+	// Check for updates (non-blocking)
+	go versionpkg.NotifyIfUpdateAvailable(versionpkg.Current)
+
+	fmt.Println("🚀 Starting deployment...")
+
+	// 1. Parse paas.yaml configuration
+	config, err := loadValidConfig("paas.yaml")
+	if err != nil {
+		return err
+	}
+
+	client, err := k8s.NewClient()
+	if err != nil {
+		return fmt.Errorf("failed to create k8s client: %w", err)
+	}
+
 	versionManager := manifests.NewVersionManager(config.App.Name)
+	if err := chooseImage(client, config); err != nil {
+		// "rollback --previous" must see that the version before this deploy still runs
+		if failed, saveErr := versionManager.GenerateVersion(config); saveErr == nil && versionManager.SaveVersion(failed) == nil {
+			versionManager.UpdateVersionError(failed.Version, err.Error())
+		}
+		return err
+	}
+
+	// 2. Generate a new version
 	deployVersion, err := versionManager.GenerateVersion(config)
 	if err != nil {
 		return fmt.Errorf("failed to generate version: %w", err)
@@ -150,6 +190,8 @@ func runDeploy() error {
 	if err := versionManager.UpdateVersionStatus(deployVersion.Version, "success"); err != nil {
 		fmt.Printf("⚠️  Warning: failed to update version status: %v\n", err)
 	}
+
+	saveLive(client, versionManager, config, deployVersion.Version)
 
 	fmt.Printf("✅ Deployment successful!\n")
 	fmt.Printf("   App: %s\n", config.App.Name)

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/shipyard/cli/pkg/database"
+	"github.com/shipyard/cli/pkg/k8s"
 )
 
 // DeploymentVersion represents a deployment version (keeping same struct)
@@ -24,6 +25,7 @@ type DeploymentVersion struct {
 	RollbackTo   string     `json:"rollback_to,omitempty"`
 	CompletedAt  *time.Time `json:"completed_at,omitempty"`
 	ErrorMessage string     `json:"error_message,omitempty"`
+	Live         *LiveState `json:"-"` // only GetVersionByIdentifier reads it. nil: not known
 }
 
 // VersionGenerator is a function that generates a version string
@@ -66,9 +68,6 @@ func (vm *VersionManager) GenerateVersion(config *Config) (*DeploymentVersion, e
 	// Extract image tag from image
 	imageTag := extractImageTag(config.App.Image)
 
-	// Generate image hash (simplified - in real use, would fetch from registry)
-	imageHash := vm.generateImageHash(config.App.Image)
-
 	// Generate config hash
 	configHash, err := vm.generateConfigHash(config)
 	if err != nil {
@@ -79,7 +78,7 @@ func (vm *VersionManager) GenerateVersion(config *Config) (*DeploymentVersion, e
 		Version:    version,
 		Image:      config.App.Image,
 		ImageTag:   imageTag,
-		ImageHash:  imageHash,
+		ImageHash:  imageDigest(config.App.Image), // SaveLive adds the one that the cluster pulled
 		Timestamp:  now,
 		Config:     config,
 		ConfigHash: configHash,
@@ -362,6 +361,11 @@ func (vm *VersionManager) GetVersionByIdentifier(identifier string) (*Deployment
 		return nil, fmt.Errorf("failed to unmarshal config: %w", err)
 	}
 	version.Config = &config
+	var saved struct{ Live *LiveState }
+	if err := json.Unmarshal([]byte(configJSON), &saved); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal config: %w", err)
+	}
+	version.Live = saved.Live
 
 	// Handle nullable fields
 	if rollbackTo != nil {
@@ -491,10 +495,80 @@ func (vm *VersionManager) Close() error {
 	return vm.db.Close()
 }
 
-// generateImageHash creates a hash for the image (simplified)
-func (vm *VersionManager) generateImageHash(image string) string {
-	hash := sha256.Sum256([]byte(image))
-	return fmt.Sprintf("%x", hash)[:12]
+// LiveState is what the cluster ran for a version and that its paas.yaml does not tell. A rollback
+// restores it. It has no credentials.
+type LiveState struct {
+	Domains     []string // with those of "shipyard domain add". nil: not known
+	PullSecrets map[string]k8s.RegistryAccount
+}
+
+// SaveLive keeps what the cluster runs for a version. The digest can be "".
+func (vm *VersionManager) SaveLive(version, digest string, live *LiveState) error {
+	data, err := json.Marshal(live)
+	if err != nil {
+		return err
+	}
+	// Inside config_json, because older versions of Shipyard ignore it there
+	_, err = vm.db.GetConnection().Exec(`
+		UPDATE deployments SET image_hash = ?, config_json = json_set(config_json, '$.Live', json(?))
+		WHERE version = ? AND app_id = (SELECT id FROM apps WHERE name = ?)`, digest, string(data), version, vm.appName)
+	if err != nil {
+		return fmt.Errorf("failed to save the state of the deployment: %w", err)
+	}
+	return nil
+}
+
+// PreviousVersion returns where "rollback --previous" goes: the last deployment that worked, or
+// the one before when the latest deployment itself worked. A rollback that failed starts again.
+func (vm *VersionManager) PreviousVersion() (*DeploymentVersion, error) {
+	versions, err := vm.ListVersions(0)
+	if err != nil {
+		return nil, err
+	}
+	for i, version := range versions {
+		if i == 0 && version.Status != "success" && version.RollbackTo != "" {
+			return vm.GetVersionByIdentifier(version.RollbackTo)
+		}
+		if i > 0 && version.Status == "success" {
+			return vm.GetVersionByIdentifier(version.Version)
+		}
+	}
+	return nil, fmt.Errorf("no deployment worked before the latest one")
+}
+
+// imageDigest returns the digest of an image reference, or "".
+func imageDigest(image string) string {
+	_, digest, _ := strings.Cut(image, "@")
+	return digest
+}
+
+// PinnedImage returns the exact image of a version: a tag such as latest can lead to another one
+// since then. It reports false when the digest is not known.
+func (v *DeploymentVersion) PinnedImage() (string, bool) {
+	if imageDigest(v.Image) != "" {
+		return v.Image, true
+	}
+	// Older versions saved a hash of the name there
+	if !strings.HasPrefix(v.ImageHash, "sha256:") {
+		return v.Image, false
+	}
+	return v.Image + "@" + v.ImageHash, true
+}
+
+// RestoredConfig returns the whole configuration of a version, for the app that paas.yaml
+// describes now. The app stays in its namespace. The secrets are those of paas.yaml, because the
+// history does not keep them.
+func (v *DeploymentVersion) RestoredConfig(current *Config) (*Config, error) {
+	config := *v.Config
+	config.App.Name = current.App.Name
+	config.App.Namespace = current.App.Namespace
+	config.App.Image, _ = v.PinnedImage()
+	config.CICD = current.CICD
+	config.Secrets = current.Secrets
+	if problems := config.problems(); len(problems) > 0 {
+		return nil, fmt.Errorf("the configuration of %s cannot be used any more:\n   - %s", v.Version, strings.Join(problems, "\n   - "))
+	}
+	return &config, nil
 }
 
 // generateConfigHash creates a hash for the configuration

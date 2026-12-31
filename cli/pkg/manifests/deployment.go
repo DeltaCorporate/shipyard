@@ -73,8 +73,10 @@ func (g *Generator) deployment() (*appsv1.Deployment, error) {
 		deployment.Annotations = map[string]string{
 			"shipyard.version":     g.version.Version,
 			"shipyard.image-tag":   g.version.ImageTag,
-			"shipyard.image-hash":  g.version.ImageHash,
 			"shipyard.deployed-at": g.version.Timestamp.UTC().Format(time.RFC3339),
+		}
+		if g.version.ImageHash != "" {
+			deployment.Annotations["shipyard.image-hash"] = g.version.ImageHash
 		}
 		if g.version.RollbackTo != "" {
 			deployment.Annotations["shipyard.rollback-from"] = g.version.RollbackTo

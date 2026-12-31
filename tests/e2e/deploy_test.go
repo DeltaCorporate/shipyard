@@ -162,7 +162,204 @@ func TestRedeployAndRollback(t *testing.T) {
 	if _, err := u.shipyard(dir, 2*time.Minute, "rollback", "v1.10.2"); err != nil {
 		t.Fatal(err)
 	}
-	check(t, expectImage(name, name, imageV1))
+	check(t, expectPinned(name, imageV1))
+}
+
+// expectPinned checks that a rollback asks for an exact image.
+func expectPinned(name, image string) error {
+	got, err := deployedImage(name, name)
+	if err == nil && !strings.HasPrefix(got, image+"@sha256:") {
+		err = fmt.Errorf("the image is %s, want %s with a digest", got, image)
+	}
+	return err
+}
+
+// A rollback restores the settings too, and the same image even if its tag moved.
+func TestRollbackRestoresEverything(t *testing.T) {
+	t.Parallel()
+	u := newUser(t)
+	name, registry := unique("e2e-restore"), unique("e2e-registry")
+	cleanNamespaces(t, name, registry)
+	for _, args := range [][]string{
+		{"create", "namespace", registry},
+		{"-n", registry, "create", "deployment", "registry", "--image=registry:2", "--port=5000"},
+		{"-n", registry, "expose", "deployment", "registry", "--type=NodePort", "--port=5000"},
+		{"-n", registry, "rollout", "status", "deployment/registry", "--timeout=90s"},
+	} {
+		if _, err := kubectl(args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	port, err := kubectl("-n", registry, "get", "service", "registry", "-o", "jsonpath={.spec.ports[0].nodePort}")
+	check(t, err)
+	image := "localhost:" + port + "/whoami:latest" // containerd accepts plain HTTP on localhost only
+	arch, err := kubectl("get", "nodes", "-o", "jsonpath={.items[0].status.nodeInfo.architecture}")
+	check(t, err)
+	// The label makes an image that this cluster never had: it gives an image a single name, which
+	// could be the one of an earlier run
+	tagAs := func(source string) {
+		t.Helper()
+		if out, err := kubectl("-n", registry, "run", "copy-"+strings.ReplaceAll(source[len(source)-3:], ".", "-"), "--rm", "-i", "--restart=Never",
+			"--image=gcr.io/go-containerregistry/crane:v0.20.3", "--", "mutate", "--insecure", "--platform", "linux/"+arch,
+			source, "--label", "run="+name, "-t", "registry:5000/whoami:latest"); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+	}
+	// The digest that the pod runs, the variable, and the memory limit
+	running := func() string {
+		t.Helper()
+		out, err := kubectl("-n", name, "get", "pods", "-l", "app="+name, "--field-selector=status.phase=Running", "-o",
+			`jsonpath={range .items[?(@.status.containerStatuses[0].ready==true)]}{.status.containerStatuses[0].imageID} {.spec.containers[0].env[?(@.name=="COLOR")].value} {.spec.containers[0].resources.limits.memory}{end}`)
+		check(t, err)
+		return out
+	}
+	config := func(color, host string) string {
+		return strings.Replace(whoami(name, image, 80, "domains: ["+host+"]\n"), "env:\n", "env:\n  COLOR: "+color+"\n", 1)
+	}
+	oldHost, newHost := "old-"+name+".test", "new-"+name+".test"
+
+	tagAs("traefik/whoami:v1.10.0")
+	added := "added-" + name + ".test"
+	dir := u.app(name, strings.Replace(config("blue", oldHost), "domains: ["+oldHost+"]\n", "", 1)) // not in paas.yaml
+	for _, host := range []string{oldHost, added} {
+		if _, err := u.shipyard(dir, time.Minute, "domain", "add", host); err != nil {
+			t.Fatal(err)
+		}
+	}
+	u.mustDeploy(dir)
+	before := running()
+	if !strings.Contains(before, "@sha256:") || !strings.Contains(before, " blue 32Mi") {
+		t.Fatalf("first version: %s", before)
+	}
+
+	tagAs("traefik/whoami:v1.10.1")
+	u.app(name, strings.Replace(config("red", newHost), "32Mi", "40Mi", 1))
+	u.mustDeploy(dir)
+	check(t, expectServedBy(newHost, name))
+	after := running()
+	if !strings.Contains(after, " red 40Mi") || strings.Fields(after)[0] == strings.Fields(before)[0] {
+		t.Fatalf("second version: %s, first one: %s", after, before)
+	}
+
+	out, err := u.shipyard(dir, 2*time.Minute, "rollback", "--previous")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "digest of this image is not known") {
+		t.Errorf("the rollback does not know the exact image:\n%s", out)
+	}
+	check(t, eventually(15*time.Second, func() error { // the old pod may still be stopping
+		if got := running(); got != before {
+			return fmt.Errorf("after the rollback: %s, want %s", got, before)
+		}
+		return nil
+	}))
+	check(t, expectHosts(name, added+" "+oldHost))
+	check(t, expectServedBy(oldHost, name))
+}
+
+// The history of a machine does not know the domains that another one added.
+func TestRollbackKeepsTheDomainsOfAnotherMachine(t *testing.T) {
+	t.Parallel()
+	a, b := newUser(t), newUser(t)
+	name := unique("e2e-machines")
+	cleanNamespaces(t, name)
+	host := name + ".test"
+	dirA := a.app(name, whoami(name, imageV1, 80, ""))
+	if _, err := a.shipyard(dirA, time.Minute, "domain", "add", host); err != nil {
+		t.Fatal(err)
+	}
+	a.mustDeploy(dirA)
+
+	dirB := b.app(name, whoami(name, imageV1, 80, ""))
+	b.mustDeploy(dirB)
+	b.app(name, whoami(name, imageV2, 80, ""))
+	b.mustDeploy(dirB)
+	if _, err := b.shipyard(dirB, 2*time.Minute, "rollback", "--previous"); err != nil {
+		t.Fatal(err)
+	}
+	check(t, expectHosts(name, host))
+	check(t, expectServedBy(host, name))
+}
+
+// An app only gets the credentials that it needs, and new ones at its next deploy.
+func TestRegistryCredentials(t *testing.T) {
+	t.Parallel()
+	u := newUser(t)
+	name, registry, other := unique("e2e-private"), unique("e2e-private-registry"), unique("e2e-other-secret")
+	cleanNamespaces(t, name, registry)
+	t.Cleanup(func() { _, _ = kubectl("-n", "default", "delete", "secret", other, "--ignore-not-found") })
+	// bcrypt of "first-token" and "second-token", which only open this registry
+	const accounts = "first:$2y$05$v7hUSrFCyVVfvFicQhjHTOwEj1EhiTZXkgX0c24qtGga8HC0GSkRS\nsecond:$2y$05$Mg.i005z7ANwKyuyHq66/eZ.1DYoboW/5nyEj2i7wGz5tyFR00aY.\n"
+	for _, args := range [][]string{
+		{"-n", "default", "create", "secret", "docker-registry", other, "--docker-server=ghcr.io", "--docker-username=me", "--docker-password=unused"},
+		{"create", "namespace", registry},
+		{"-n", registry, "create", "secret", "generic", "accounts", "--from-literal=htpasswd=" + accounts},
+		{"-n", registry, "create", "deployment", "registry", "--image=registry:2", "--port=5000"},
+		{"-n", registry, "patch", "deployment", "registry", "-p", `{"spec":{"template":{"spec":{
+			"volumes":[{"name":"accounts","secret":{"secretName":"accounts"}}],
+			"containers":[{"name":"registry","volumeMounts":[{"name":"accounts","mountPath":"/auth"}],
+				"env":[{"name":"REGISTRY_AUTH","value":"htpasswd"},{"name":"REGISTRY_AUTH_HTPASSWD_REALM","value":"test"},
+					{"name":"REGISTRY_AUTH_HTPASSWD_PATH","value":"/auth/htpasswd"}]}]}}}}`},
+		{"-n", registry, "expose", "deployment", "registry", "--type=NodePort", "--port=5000"},
+		{"-n", registry, "rollout", "status", "deployment/registry", "--timeout=90s"},
+		{"-n", registry, "run", "copy", "--rm", "-i", "--restart=Never", "--image=gcr.io/go-containerregistry/crane:debug", "--command", "--", "sh", "-c",
+			"crane auth login -u first -p first-token registry:5000 && crane copy --insecure " + imageV1 + " registry:5000/private:latest"},
+	} {
+		if _, err := kubectl(args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	port, err := kubectl("-n", registry, "get", "service", "registry", "-o", "jsonpath={.spec.ports[0].nodePort}")
+	check(t, err)
+	server := "localhost:" + port
+
+	registerAs := func(user, token string) {
+		t.Helper()
+		if _, err := u.shipyard(u.home, time.Minute, "registry", "add", server, user, token); err != nil {
+			t.Fatal(err)
+		}
+	}
+	secrets := func() string {
+		t.Helper()
+		out, err := kubectl("-n", name, "get", "secrets", "--field-selector=type=kubernetes.io/dockerconfigjson", "-o",
+			`go-template={{range .items}}{{.metadata.name}} {{index .data ".dockerconfigjson" | base64decode}}{{end}}`)
+		check(t, err)
+		return out
+	}
+	expectOnly := func(token string) {
+		t.Helper()
+		if got := secrets(); !strings.HasPrefix(got, name+"-registry-secret ") || strings.Count(got, "auths") != 1 || !strings.Contains(got, `"`+token+`"`) {
+			t.Errorf("registry secrets of the app: %s, want only one with %s", got, token)
+		}
+	}
+
+	registerAs("first", "first-token")
+	image := server + "/private:latest"
+	dir := u.app(name, whoami(name, image, 80, ""))
+	u.input = "1\n"
+	u.mustDeploy(dir)
+	expectOnly("first-token")
+
+	registerAs("second", "second-token")
+	u.input = "1\n"                                                              // another account is never taken without asking
+	u.app(name, strings.Replace(whoami(name, image, 80, ""), "32Mi", "40Mi", 1)) // new pods, which pull again
+	u.mustDeploy(dir)
+	expectOnly("second-token") // another account was chosen
+	registerAs("second", "second-token")
+
+	// A public image needs no secret, and a rollback brings back that of the private one
+	u.input = "0\n"
+	u.app(name, whoami(name, imageV1, 80, ""))
+	u.mustDeploy(dir)
+	if got := secrets(); got != "" {
+		t.Errorf("registry secrets of a public image: %s", got)
+	}
+	u.input = ""
+	if _, err := u.shipyard(dir, 2*time.Minute, "rollback", "--previous"); err != nil {
+		t.Fatal(err)
+	}
+	expectOnly("second-token")
 }
 
 func TestBrokenVersionFailsTheDeploy(t *testing.T) {
@@ -211,7 +408,9 @@ func TestBrokenVersionFailsTheDeploy(t *testing.T) {
 
 			// The failed version is not offered as a rollback target.
 			out, err := u.shipyard(dir, time.Minute, "rollback")
-			check(t, err)
+			if err == nil {
+				t.Error("rollback claims a success although nobody chose a version")
+			}
 			if !strings.Contains(out, "\n1 ") || strings.Contains(out, "\n2 ") {
 				t.Errorf("rollback should offer the first version only:\n%s", out)
 			}
@@ -310,7 +509,7 @@ func TestCICDMode(t *testing.T) {
 	if _, err := u.shipyard(dir, 2*time.Minute, "rollback", "v1.10.2"); err != nil {
 		t.Fatal(err)
 	}
-	check(t, expectImage(name, name, imageV1))
+	check(t, expectPinned(name, imageV1))
 
 	if _, err := u.shipyard(dir, 2*time.Minute, "deploy", "--image", imageV2); err != nil {
 		t.Fatal(err)

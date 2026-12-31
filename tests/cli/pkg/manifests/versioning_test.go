@@ -43,7 +43,7 @@ func TestGenerateVersion(t *testing.T) {
 		assert.Equal(t, "1.21", version.ImageTag)
 
 		// Hashes should be generated
-		assert.NotEmpty(t, version.ImageHash)
+		assert.Empty(t, version.ImageHash) // the cluster gives the digest
 		assert.NotEmpty(t, version.ConfigHash)
 
 		// Config should be stored
@@ -101,7 +101,6 @@ func TestGenerateVersion(t *testing.T) {
 		version1, _ := vm.GenerateVersion(config1)
 		version2, _ := vm.GenerateVersion(config2)
 
-		assert.NotEqual(t, version1.ImageHash, version2.ImageHash)
 		assert.NotEqual(t, version1.ConfigHash, version2.ConfigHash)
 	})
 }

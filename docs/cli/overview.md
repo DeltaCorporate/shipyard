@@ -78,7 +78,7 @@ shipyard health
 shipyard deploy
 
 # 8. Rollback if needed
-shipyard rollback
+shipyard rollback --previous
 
 # 9. Clean up when done
 shipyard delete

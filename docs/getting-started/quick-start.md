@@ -105,8 +105,8 @@ shipyard deploy
 If something goes wrong, rollback to the previous version:
 
 ```bash
-# Rollback to latest successful deployment
-shipyard rollback
+# Rollback to the previous deployment that worked
+shipyard rollback --previous
 
 # Or rollback to specific version
 shipyard rollback v1703123456
