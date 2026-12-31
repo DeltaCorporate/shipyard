@@ -74,3 +74,12 @@ export KUBECONFIG="$HOME/.kube/config"
 kubectl get clusterissuer letsencrypt-prod >/dev/null || die "no ClusterIssuer"
 "$installed" status >"$work/log" 2>&1 || die "shipyard status failed"
 echo "ok: with k3s and certificates"
+
+# An installation that stopped halfway continues
+unfinished=/etc/rancher/k3s/shipyard-setup-unfinished
+[ "$(cat "$unfinished")" = no ] || die "the setup is not finished"
+echo yes | sudo tee "$unfinished" >/dev/null
+echo damaged >"$HOME/.kube/config"
+INSTALL_K3S=true install_from good || die "the second installation failed"
+if grep -q damaged "$HOME/.kube/config" || [ "$(cat "$unfinished")" != no ]; then die "the setup did not continue"; fi
+echo "ok: an unfinished setup continues"

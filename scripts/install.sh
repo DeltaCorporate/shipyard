@@ -85,6 +85,8 @@ EXPECTED=$(awk -v asset="$ASSET" '$2 == asset || $2 == "*" asset { print $1 }' "
 [ "$(sha256 "$TMP_DIR/$BINARY_NAME")" = "$EXPECTED" ] ||
   fail "The checksum of $ASSET is wrong: the download is damaged, nothing was installed"
 
+as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
+
 SUDO=""
 if [ ! -w "$INSTALL_DIR" ] && [ "$(id -u)" != 0 ]; then
   echo -e "${YELLOW}🔑 Installing to $INSTALL_DIR (requires sudo)${NC}"
@@ -99,19 +101,24 @@ echo -e "${GREEN}✅ Shipyard CLI installed successfully!${NC}"
 if [ "$INSTALL_K3S" = "true" ]; then
   echo -e "${BLUE}🐳 Installing k3s...${NC}"
   
+  # This file holds "yes" while the setup of k3s is not finished: running the script again continues it
+  UNFINISHED=/etc/rancher/k3s/shipyard-setup-unfinished
+
   # Check if k3s is already installed
-  if command -v k3s >/dev/null 2>&1; then
+  if command -v k3s >/dev/null 2>&1 && [ "$(cat "$UNFINISHED" 2>/dev/null)" != yes ]; then
     echo -e "${YELLOW}⚠️  k3s is already installed: $(k3s --version | head -1)${NC}"
   else
     # Install k3s
     if [ "$OS" = "linux" ]; then
       echo -e "${YELLOW}📦 Downloading k3s installer...${NC}"
       fetch https://get.k3s.io "$TMP_DIR/k3s.sh"
+      as_root mkdir -p "$(dirname "$UNFINISHED")"
+      echo yes | as_root tee "$UNFINISHED" >/dev/null
       sh "$TMP_DIR/k3s.sh"
       
       # Wait for k3s to be ready
       echo -e "${YELLOW}⏳ Waiting for k3s to be ready...${NC}"
-      sudo k3s kubectl wait --for=condition=ready node --all --timeout=60s 2>/dev/null || true
+      as_root k3s kubectl wait --for=condition=ready node --all --timeout=60s 2>/dev/null || true
       
       # Set up kubeconfig for current user
       mkdir -p ~/.kube
@@ -125,7 +132,7 @@ if [ "$INSTALL_K3S" = "true" ]; then
       touch ~/.kube/config
       chmod 600 ~/.kube/config
       # shellcheck disable=SC2024 # the copy belongs to this user
-      sudo cat /etc/rancher/k3s/k3s.yaml > ~/.kube/config
+      as_root cat /etc/rancher/k3s/k3s.yaml > ~/.kube/config
       
       # Set KUBECONFIG environment variable permanently
       export KUBECONFIG=~/.kube/config
@@ -197,11 +204,12 @@ ISSUER_EOF
         kubectl apply -f "$TMP_DIR/issuer.yaml" 2>"$TMP_DIR/issuer.log" && break
         if [ "$attempt" = 24 ]; then
           cat "$TMP_DIR/issuer.log" >&2
-          fail "cert-manager does not accept the ClusterIssuer: your apps will have no HTTPS certificate"
+          fail "cert-manager does not accept the ClusterIssuer: your apps will have no HTTPS certificate. Run this script again to retry"
         fi
         sleep 5
       done
       
+      echo no | as_root tee "$UNFINISHED" >/dev/null
       echo -e "${GREEN}✅ SSL stack (cert-manager + ClusterIssuer) installed successfully!${NC}"
     elif [ "$OS" = "darwin" ]; then
       echo -e "${YELLOW}🍎 On macOS, k3s must run in Docker. Installing k3d instead...${NC}"
