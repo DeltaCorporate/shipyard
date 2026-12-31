@@ -35,22 +35,13 @@ shipyard domain add [hostname] [flags]
 ### Flags
 
 ```
-      --path string   URL path prefix (default "/")
-      --no-ssl        Disable SSL/HTTPS (default: SSL enabled)
   -h, --help          help for add
 ```
 
 ### Examples
 
 ```bash
-# Add basic domain
 shipyard domain add app.example.com
-
-# Add domain with custom path
-shipyard domain add api.example.com --path /api/v1
-
-# Add domain without SSL (not recommended)
-shipyard domain add internal.company.com --no-ssl
 ```
 
 ## list
@@ -105,18 +96,18 @@ shipyard domain remove old-app.example.com
 ### Automatic Ingress Generation
 
 Shipyard automatically:
-1. **Groups domains** by base domain (e.g., `example.com`)
-2. **Generates consolidated ingress** files per base domain
-3. **Updates ingress** when domains are added/removed
+1. **Generates one ingress per app**, in the namespace of the app
+2. **Updates it** at the next deploy when domains are added/removed
+3. **Removes it** when the app has no domain left
 4. **Manages SSL certificates** via cert-manager/Let's Encrypt
 
 ### File Structure
 
 ```
-manifests/
-└── shared/
-    ├── ingress-example.com.yaml     # All *.example.com domains
-    └── ingress-company.com.yaml     # All *.company.com domains
+~/.shipyard/manifests/
+└── apps/
+    ├── web-app/ingress.yaml     # All domains of web-app
+    └── blog/ingress.yaml        # All domains of blog
 ```
 
 ### SSL Configuration
@@ -128,13 +119,12 @@ By default, all domains use HTTPS with automatic certificates:
 metadata:
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
-    kubernetes.io/ingress.class: nginx
 spec:
   tls:
   - hosts:
     - app.example.com
     - www.example.com
-    secretName: example-com-tls
+    secretName: web-app-example.com-tls
 ```
 
 ## Complete Workflow
@@ -164,8 +154,8 @@ shipyard domain add app.example.com
 # Add www redirect
 shipyard domain add www.example.com
 
-# Add API subdomain with path
-shipyard domain add api.example.com --path /api
+# Add API subdomain
+shipyard domain add api.example.com
 
 # Deploy changes
 shipyard deploy
@@ -198,14 +188,14 @@ app:
   port: 3000
 
 domains:
-  - hostname: app.example.com
-  - hostname: www.example.com  
-  - hostname: api.example.com
-    path: /api
-    ssl_enabled: true
+  - app.example.com
+  - www.example.com
+  - api.example.com
 ```
 
-CLI commands sync with `paas.yaml` configuration.
+When `paas.yaml` lists domains, a deploy replaces the saved ones with this list. Without any, those of `shipyard domain add` stay.
+
+Domains are saved on this machine. If you deploy from several machines or from a pipeline, list them in `paas.yaml`.
 
 ## Prerequisites
 
@@ -253,7 +243,7 @@ kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/
 nslookup app.example.com
 
 # Check ingress configuration
-kubectl get ingress
+kubectl get ingress -A
 
 # Check ingress controller
 kubectl get pods -n ingress-nginx
@@ -287,30 +277,7 @@ shipyard domain list | grep app.example.com
 shipyard domain remove app.example.com
 ```
 
-### Path Conflicts
-
-Multiple apps with same domain but different paths:
-
-```bash
-# App 1: api.example.com/v1
-shipyard domain add api.example.com --path /v1
-
-# App 2: api.example.com/v2  
-shipyard domain add api.example.com --path /v2
-```
-
 ## Security Considerations
-
-### HTTPS Only
-
-Always use SSL in production:
-```bash
-# Good
-shipyard domain add app.example.com
-
-# Bad (only for development)
-shipyard domain add app.example.com --no-ssl
-```
 
 ### Domain Validation
 

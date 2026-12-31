@@ -8,7 +8,6 @@ import (
 	"io/ioutil"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -111,10 +110,6 @@ func NewClient() (*Client, error) {
 	}, nil
 }
 
-// namespaceFile matches the manifests of namespaces among the shared ones. Files of base
-// domains contain a dot before the extension.
-var namespaceFile = regexp.MustCompile(`^namespace-[a-z0-9-]+\.yaml$`)
-
 // ApplyManifests applies the manifests of an app and waits for its deployment. name is the
 // name of its resources, appName the one in paas.yaml.
 func (c *Client) ApplyManifests(appName, name, namespace string) error {
@@ -127,15 +122,15 @@ func (c *Client) ApplyManifests(appName, name, namespace string) error {
 		return fmt.Errorf("failed to get shared directory: %w", err)
 	}
 
-	// Shared manifests first, but not the namespaces of the other apps: they may be deleted.
-	err = c.applyManifestsFromDir(sharedDir, func(file string) bool {
-		return !namespaceFile.MatchString(file) || file == "namespace-"+namespace+".yaml"
-	})
-	if err != nil {
-		return fmt.Errorf("failed to apply shared manifests: %w", err)
+	// The namespace first. It has no file when it is the default one.
+	namespaceFile := filepath.Join(sharedDir, "namespace-"+namespace+".yaml")
+	if _, err := os.Stat(namespaceFile); err == nil {
+		if err := c.applyManifest(namespaceFile); err != nil {
+			return fmt.Errorf("failed to apply %s: %w", namespaceFile, err)
+		}
 	}
-	err = c.applyManifestsFromDir(filepath.Join(appsDir, appName), func(string) bool { return true })
-	if err != nil {
+	appDir := filepath.Join(appsDir, appName)
+	if err := c.applyManifestsFromDir(appDir); err != nil {
 		return fmt.Errorf("failed to apply app manifests: %w", err)
 	}
 
@@ -148,11 +143,11 @@ func (c *Client) ApplyManifests(appName, name, namespace string) error {
 	if err := c.waitForDeployment(name, namespace, 5*time.Minute); err != nil {
 		return fmt.Errorf("deployment failed to become ready: %w", err)
 	}
-	return nil
+	return c.InNamespace(namespace).applyRoutes(appName, name, appDir)
 }
 
-// applyManifestsFromDir applies the YAML files of a directory that match
-func (c *Client) applyManifestsFromDir(dir string, match func(file string) bool) error {
+// applyManifestsFromDir applies all YAML files in a directory, except the ingress: see applyRoutes
+func (c *Client) applyManifestsFromDir(dir string) error {
 	files, err := ioutil.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -162,10 +157,7 @@ func (c *Client) applyManifestsFromDir(dir string, match func(file string) bool)
 	}
 
 	for _, file := range files {
-		if !strings.HasSuffix(file.Name(), ".yaml") && !strings.HasSuffix(file.Name(), ".yml") {
-			continue
-		}
-		if !match(file.Name()) {
+		if !strings.HasSuffix(file.Name(), ".yaml") && !strings.HasSuffix(file.Name(), ".yml") || file.Name() == "ingress.yaml" {
 			continue
 		}
 

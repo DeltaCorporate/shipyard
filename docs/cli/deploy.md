@@ -37,7 +37,7 @@ The deploy command requires a `paas.yaml` file in the current directory. See [Co
    - `manifests/apps/{app-name}/secrets.yaml` 
    - `manifests/apps/{app-name}/service.yaml`
    - `manifests/apps/{app-name}/registry-secret.yaml` (if needed)
-5. **Updates** shared ingress configuration (if domains configured)
+5. **Updates** the ingress of the app (if domains configured)
 6. **Applies** manifests to Kubernetes cluster
 7. **Tracks** deployment in local database
 8. **Reports** deployment status
@@ -116,8 +116,8 @@ app:
   image: myapp:latest
   port: 8080
 domains:
-  - hostname: api.example.com
-  - hostname: app.example.com
+  - api.example.com
+  - app.example.com
 EOF
 
 shipyard deploy
@@ -125,8 +125,7 @@ shipyard deploy
 
 This generates ingress configuration:
 ```
-📄 Generated: manifests/shared/ingress-example.com.yaml
-🌐 Updated ingress for domain: example.com
+🌐 Generated ingress: ~/.shipyard/manifests/apps/web-app/ingress.yaml (2 domains)
 ```
 
 ## Generated Manifests

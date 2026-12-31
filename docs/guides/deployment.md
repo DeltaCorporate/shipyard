@@ -268,7 +268,7 @@ scaling:
   max: 3
 
 domains:
-  - hostname: staging.myapp.com
+  - staging.myapp.com
 ```
 
 ### Production
@@ -297,8 +297,8 @@ scaling:
   target_cpu: 65
 
 domains:
-  - hostname: myapp.com
-  - hostname: www.myapp.com
+  - myapp.com
+  - www.myapp.com
 ```
 
 ## Blue-Green Deployments
@@ -312,7 +312,7 @@ echo 'app:
   image: myapp:v1.0.0
   port: 3000
 domains:
-  - hostname: app.example.com' > paas.yaml
+  - app.example.com' > paas.yaml
 
 shipyard deploy
 ```
@@ -326,7 +326,7 @@ echo 'app:
   image: myapp:v2.0.0
   port: 3000
 domains:
-  - hostname: green.example.com' > paas.yaml
+  - green.example.com' > paas.yaml
 
 shipyard deploy
 

@@ -7,8 +7,8 @@ Complete guide to setting up and managing custom domains for your Shipyard appli
 Shipyard simplifies domain management by automatically handling:
 - Ingress configuration generation
 - SSL certificate provisioning via Let's Encrypt
-- Domain-based routing and path management
-- Consolidated ingress files per base domain
+- Domain-based routing
+- One ingress per app, in the namespace of the app
 
 ## Quick Start
 
@@ -65,23 +65,7 @@ shipyard domain add app.example.com
 This creates a domain with:
 - **Path**: `/` (root)
 - **SSL**: Enabled (HTTPS)
-- **Auto-generated ingress** for `example.com`
-
-### Domain with Custom Path
-
-```bash
-shipyard domain add api.example.com --path /api/v1
-```
-
-Useful for API services or microservices routing.
-
-### Domain without SSL
-
-```bash
-shipyard domain add internal.company.com --no-ssl
-```
-
-⚠️ **Not recommended for production**. Use only for internal/development environments.
+- **Auto-generated ingress** in the namespace of the app
 
 ## Domain Configuration in paas.yaml
 
@@ -94,14 +78,12 @@ app:
   port: 3000
 
 domains:
-  - hostname: app.example.com
-  - hostname: www.example.com
-  - hostname: api.example.com
-    path: /api
-    ssl_enabled: true
+  - app.example.com
+  - www.example.com
+  - api.example.com
 ```
 
-Changes sync between CLI commands and `paas.yaml`.
+A deploy replaces the saved domains with this list. Without any, those of `shipyard domain add` stay. They are saved on this machine: if you deploy from several machines or from a pipeline, list them in `paas.yaml`.
 
 ## Multiple Applications with Shared Domains
 
@@ -115,7 +97,7 @@ echo 'app:
   image: frontend:latest
   port: 3000
 domains:
-  - hostname: app.example.com' > paas.yaml
+  - app.example.com' > paas.yaml
 
 # API service  
 cd ../api/
@@ -124,32 +106,17 @@ echo 'app:
   image: api:latest
   port: 8080
 domains:
-  - hostname: app.example.com
-    path: /api' > paas.yaml
+  - api.example.com' > paas.yaml
 
 # Deploy both
 shipyard deploy  # In each directory
 ```
 
-This creates a consolidated ingress routing:
-- `app.example.com/` → frontend:3000
-- `app.example.com/api` → api:8080
+Each app gets its own ingress:
+- `app.example.com` → frontend:3000
+- `api.example.com` → api:8080
 
-### Path-Based Routing
-
-```bash
-# Main website
-shipyard domain add company.com
-
-# Blog service
-shipyard domain add company.com --path /blog
-
-# Documentation
-shipyard domain add company.com --path /docs
-
-# API
-shipyard domain add company.com --path /api
-```
+A hostname belongs to a single app.
 
 ## SSL and HTTPS
 
@@ -162,13 +129,12 @@ Shipyard automatically provisions SSL certificates using cert-manager and Let's 
 metadata:
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
-    kubernetes.io/ingress.class: nginx
 spec:
   tls:
   - hosts:
     - app.example.com
     - www.example.com
-    secretName: example-com-tls
+    secretName: web-app-example.com-tls
 ```
 
 ### Prerequisites
@@ -195,7 +161,7 @@ spec:
     solvers:
     - http01:
         ingress:
-          class: nginx
+          class: traefik # the default on k3s
 ```
 
 ### SSL Verification
@@ -213,33 +179,36 @@ openssl s_client -connect app.example.com:443 -servername app.example.com
 
 ## Generated Ingress Structure
 
-Shipyard creates consolidated ingress files per base domain:
+Each app has its own ingress, in its own namespace. Several apps can use the same base domain with different hostnames, and deploying one never changes the routes of another:
 
 ```
-manifests/
-└── shared/
-    ├── ingress-example.com.yaml
-    └── ingress-company.com.yaml
+~/.shipyard/manifests/
+└── apps/
+    ├── frontend/ingress.yaml
+    └── api/ingress.yaml
 ```
 
-Example `ingress-example.com.yaml`:
+Example `frontend/ingress.yaml`:
 
 ```yaml
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: example-com
+  name: frontend
+  namespace: frontend
+  labels:
+    app: frontend
+    managed-by: shipyard
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
-    kubernetes.io/ingress.class: nginx
 spec:
   tls:
   - hosts:
-    - app.example.com
-    - www.example.com
-    secretName: example-com-tls
+    - "app.example.com"
+    - "www.example.com"
+    secretName: frontend-example.com-tls
   rules:
-  - host: app.example.com
+  - host: "app.example.com"
     http:
       paths:
       - path: /
@@ -249,14 +218,7 @@ spec:
             name: frontend
             port:
               number: 3000
-      - path: /api
-        pathType: Prefix
-        backend:
-          service:
-            name: api
-            port:
-              number: 8080
-  - host: www.example.com
+  - host: "www.example.com"
     http:
       paths:
       - path: /
@@ -267,6 +229,20 @@ spec:
             port:
               number: 3000
 ```
+
+### Coming from an Older Version
+
+Older versions shared one ingress per base domain, in the `default` namespace. The first deploy of each app creates its own ingress, then removes the app from the shared one. The current certificate is copied, and stays in use until cert-manager issues one for the app.
+
+### When Domains Change
+
+A deploy publishes domains last, once the app answers. If the deploy fails, they lead where they did before.
+
+If you use ingress-nginx with its admission webhook, it refuses a hostname that another ingress has. When an app moves to another namespace, or leaves the shared ingress of an older version, remove the old route first.
+
+### Wildcard Domains
+
+Let's Encrypt only issues certificates for names such as `*.example.com` through a DNS-01 solver. With the HTTP-01 issuer above, a wildcard also blocks the certificate of the other names of the app under the same base domain.
 
 ## Domain Management Commands
 
@@ -302,7 +278,7 @@ To change domain configuration:
 
 ```bash
 shipyard domain remove app.example.com
-shipyard domain add app.example.com --path /v2
+shipyard domain add new-app.example.com
 shipyard deploy
 ```
 
@@ -330,19 +306,6 @@ shipyard domain add staging.example.com
 
 # Development
 shipyard domain add dev.example.com
-```
-
-### API Versioning
-
-```bash
-# v1 API
-shipyard domain add api.example.com --path /v1
-
-# v2 API  
-shipyard domain add api.example.com --path /v2
-
-# Legacy support
-shipyard domain add api.example.com --path /legacy
 ```
 
 ## Cloud Provider Integration
@@ -386,8 +349,8 @@ kubectl annotate ingress example-com kubernetes.io/ingress.class=gce
 
 2. **Verify ingress created**:
    ```bash
-   kubectl get ingress
-   kubectl describe ingress example-com
+   kubectl get ingress -A
+   kubectl describe ingress frontend -n frontend
    ```
 
 3. **Check ingress controller**:
@@ -401,7 +364,7 @@ kubectl annotate ingress example-com kubernetes.io/ingress.class=gce
 1. **Check certificate status**:
    ```bash
    kubectl get certificates
-   kubectl describe certificate example-com-tls
+   kubectl describe certificate frontend-example.com-tls -n frontend
    ```
 
 2. **Check cert-manager logs**:
@@ -433,16 +396,6 @@ kubectl annotate ingress example-com kubernetes.io/ingress.class=gce
    ```bash
    kubectl get endpoints
    ```
-
-### Path Conflicts
-
-```
-Error: Multiple apps cannot use same domain with overlapping paths
-```
-
-Ensure paths don't conflict:
-- ✅ `/api` and `/docs` (different paths)
-- ❌ `/api` and `/api/v1` (overlapping)
 
 ## Security Considerations
 
@@ -485,7 +438,7 @@ annotations:
 
 ### Custom Ingress Annotations
 
-Modify generated ingress with custom annotations by editing `manifests/shared/ingress-*.yaml` files after generation (note: changes will be overwritten on next deploy).
+Modify generated ingress with custom annotations by editing its `~/.shipyard/manifests/apps/<app>/ingress.yaml` file after generation (note: changes will be overwritten on next deploy).
 
 ### External DNS Integration
 

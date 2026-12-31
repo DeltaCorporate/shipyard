@@ -99,12 +99,6 @@ func (g *Generator) GenerateAppManifests() error {
 	return nil
 }
 
-// UpdateIngressManifests updates shared ingress files by domain (now uses database)
-func (g *Generator) UpdateIngressManifests() error {
-	// Use new database-based ingress generation
-	return g.UpdateIngressFromDatabase(g.config.App.Name)
-}
-
 // NamespaceFile is the name of the shared manifest of a namespace
 func NamespaceFile(namespace string) string {
 	return fmt.Sprintf("namespace-%s.yaml", namespace)

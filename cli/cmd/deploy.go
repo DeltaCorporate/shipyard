@@ -126,9 +126,9 @@ func runDeploy() error {
 		return fmt.Errorf("failed to generate app manifests: %w", err)
 	}
 
-	// 4. Update shared ingress files
+	// 4. Update the ingress of the app
 	fmt.Println("🌐 Updating ingress configuration...")
-	if err := generator.UpdateIngressManifests(); err != nil {
+	if err := generator.UpdateIngress(); err != nil {
 		// Mark deployment as failed
 		versionManager.UpdateVersionStatus(deployVersion.Version, "failed")
 		return fmt.Errorf("failed to update ingress: %w", err)

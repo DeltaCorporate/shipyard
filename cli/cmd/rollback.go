@@ -110,7 +110,7 @@ func runRollback(targetIdentifier string) error {
 	}
 
 	// Update ingress if domains changed
-	if err := generator.UpdateIngressManifests(); err != nil {
+	if err := generator.UpdateIngress(); err != nil {
 		// Mark rollback as failed
 		newVersionManager.UpdateVersionStatus(rollbackVersion.Version, "failed")
 		return fmt.Errorf("failed to update ingress: %w", err)
