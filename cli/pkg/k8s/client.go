@@ -8,6 +8,7 @@ import (
 	"io/ioutil"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -64,6 +65,11 @@ func (c *Client) checkExpectedImage(existing *unstructured.Unstructured) error {
 	return nil
 }
 
+// NewClientFor creates a client from existing connections. Tests use it with fake ones.
+func NewClientFor(clientset kubernetes.Interface, dynamicClient dynamic.Interface) *Client {
+	return &Client{clientset: clientset, dynamicClient: dynamicClient, namespace: metav1.NamespaceDefault}
+}
+
 // NewClient creates a new Kubernetes client
 func NewClient() (*Client, error) {
 	// Try to load kubeconfig
@@ -105,55 +111,48 @@ func NewClient() (*Client, error) {
 	}, nil
 }
 
-// ApplyManifests applies all manifests for an application
-func (c *Client) ApplyManifests(appName string) error {
-	return c.ApplyManifestsWithNamespace(appName, appName)
-}
+// namespaceFile matches the manifests of namespaces among the shared ones. Files of base
+// domains contain a dot before the extension.
+var namespaceFile = regexp.MustCompile(`^namespace-[a-z0-9-]+\.yaml$`)
 
-// ApplyManifestsWithNamespace applies all manifests for an application with specific namespace
-func (c *Client) ApplyManifestsWithNamespace(appName, appNamespace string) error {
-	// Get app directory from global config
+// ApplyManifests applies the manifests of an app and waits for its deployment. name is the
+// name of its resources, appName the one in paas.yaml.
+func (c *Client) ApplyManifests(appName, name, namespace string) error {
 	appsDir, err := config.GetAppsDir()
 	if err != nil {
 		return fmt.Errorf("failed to get apps directory: %w", err)
 	}
-	appDir := filepath.Join(appsDir, appName)
-
-	// Apply shared manifests first (including namespaces)
 	sharedDir, err := config.GetSharedDir()
 	if err != nil {
 		return fmt.Errorf("failed to get shared directory: %w", err)
 	}
 
-	if _, err := os.Stat(sharedDir); err == nil {
-		if err := c.applyManifestsFromDir(sharedDir); err != nil {
-			return fmt.Errorf("failed to apply shared manifests: %w", err)
-		}
+	// Shared manifests first, but not the namespaces of the other apps: they may be deleted.
+	err = c.applyManifestsFromDir(sharedDir, func(file string) bool {
+		return !namespaceFile.MatchString(file) || file == "namespace-"+namespace+".yaml"
+	})
+	if err != nil {
+		return fmt.Errorf("failed to apply shared manifests: %w", err)
 	}
-
-	// Apply app manifests after shared manifests
-	if err := c.applyManifestsFromDir(appDir); err != nil {
+	err = c.applyManifestsFromDir(filepath.Join(appsDir, appName), func(string) bool { return true })
+	if err != nil {
 		return fmt.Errorf("failed to apply app manifests: %w", err)
 	}
 
 	// Copy registry secrets from default to app namespace (after namespace is created)
-	fmt.Printf("📋 Copying registry secrets to namespace %s...\n", appNamespace)
-	if err := c.CopyRegistrySecretsFromDefault(appNamespace); err != nil {
+	if err := c.CopyRegistrySecretsFromDefault(namespace); err != nil {
 		fmt.Printf("⚠️  Warning: failed to copy registry secrets: %v\n", err)
 	}
 
-	// Wait for deployment to be ready
-	dnsName := appName // TODO: Add DNS validation warning if needed
-	fmt.Printf("⏳ Waiting for deployment %s to be ready...\n", dnsName)
-	if err := c.waitForDeployment(dnsName, appNamespace, 5*time.Minute); err != nil {
+	fmt.Printf("⏳ Waiting for deployment %s to be ready...\n", name)
+	if err := c.waitForDeployment(name, namespace, 5*time.Minute); err != nil {
 		return fmt.Errorf("deployment failed to become ready: %w", err)
 	}
-
 	return nil
 }
 
-// applyManifestsFromDir applies all YAML files in a directory
-func (c *Client) applyManifestsFromDir(dir string) error {
+// applyManifestsFromDir applies the YAML files of a directory that match
+func (c *Client) applyManifestsFromDir(dir string, match func(file string) bool) error {
 	files, err := ioutil.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -164,6 +163,9 @@ func (c *Client) applyManifestsFromDir(dir string) error {
 
 	for _, file := range files {
 		if !strings.HasSuffix(file.Name(), ".yaml") && !strings.HasSuffix(file.Name(), ".yml") {
+			continue
+		}
+		if !match(file.Name()) {
 			continue
 		}
 
@@ -243,6 +245,9 @@ func (c *Client) applyYAMLDocument(data []byte) error {
 		}
 		if err != nil {
 			return err
+		}
+		if obj.GetKind() == "Namespace" {
+			return nil // it may belong to someone else: leave its labels alone
 		}
 		if err := c.checkExpectedImage(existing); err != nil {
 			return err
@@ -603,147 +608,6 @@ func int64Ptr(i int64) *int64 {
 	return &i
 }
 
-// DeleteManifests deletes all manifests for an application
-func (c *Client) DeleteManifests(appName string) error {
-	appDir := filepath.Join("manifests", "apps", appName)
-
-	// Delete app manifests
-	if err := c.deleteManifestsFromDir(appDir); err != nil {
-		return fmt.Errorf("failed to delete app manifests: %w", err)
-	}
-
-	return nil
-}
-
-// deleteManifestsFromDir deletes all resources defined in YAML files in a directory
-func (c *Client) deleteManifestsFromDir(dir string) error {
-	files, err := ioutil.ReadDir(dir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil // Directory doesn't exist, skip
-		}
-		return fmt.Errorf("failed to read directory %s: %w", dir, err)
-	}
-
-	// Delete in reverse order to handle dependencies
-	for i := len(files) - 1; i >= 0; i-- {
-		file := files[i]
-		if !strings.HasSuffix(file.Name(), ".yaml") && !strings.HasSuffix(file.Name(), ".yml") {
-			continue
-		}
-
-		filePath := filepath.Join(dir, file.Name())
-		if err := c.deleteManifest(filePath); err != nil {
-			fmt.Printf("⚠️  Warning: Failed to delete %s: %v\n", filePath, err)
-			continue // Continue with other files
-		}
-
-		fmt.Printf("🗑️  Deleted: %s\n", filePath)
-	}
-
-	return nil
-}
-
-// deleteManifest deletes a single YAML manifest file
-func (c *Client) deleteManifest(filename string) error {
-	data, err := ioutil.ReadFile(filename)
-	if err != nil {
-		return fmt.Errorf("failed to read manifest file: %w", err)
-	}
-
-	// Handle multiple documents in one file
-	documents := strings.Split(string(data), "---")
-
-	for _, doc := range documents {
-		doc = strings.TrimSpace(doc)
-		if doc == "" {
-			continue
-		}
-
-		if err := c.deleteYAMLDocument([]byte(doc)); err != nil {
-			return fmt.Errorf("failed to delete document: %w", err)
-		}
-	}
-
-	return nil
-}
-
-// deleteYAMLDocument deletes a single YAML document
-func (c *Client) deleteYAMLDocument(data []byte) error {
-	// Decode YAML to unstructured object
-	decoder := yaml.NewDecodingSerializer(unstructured.UnstructuredJSONScheme)
-	obj := &unstructured.Unstructured{}
-
-	if _, _, err := decoder.Decode(data, nil, obj); err != nil {
-		return fmt.Errorf("failed to decode YAML: %w", err)
-	}
-
-	// Set namespace if not specified (except for cluster-scoped resources like Namespace)
-	if obj.GetNamespace() == "" && obj.GetKind() != "Namespace" {
-		obj.SetNamespace(c.namespace)
-	}
-
-	// Get GVR for the object
-	gvr, err := c.getGVRForObject(obj)
-	if err != nil {
-		return fmt.Errorf("failed to get GVR: %w", err)
-	}
-
-	// Delete the resource
-	var resourceClient dynamic.ResourceInterface
-	if obj.GetKind() == "Namespace" {
-		// Cluster-scoped resource
-		resourceClient = c.dynamicClient.Resource(gvr)
-	} else {
-		// Namespaced resource
-		resourceClient = c.dynamicClient.Resource(gvr).Namespace(obj.GetNamespace())
-	}
-
-	err = resourceClient.Delete(context.TODO(), obj.GetName(), metav1.DeleteOptions{})
-
-	if k8serrors.IsNotFound(err) {
-		// Resource already deleted, that's fine
-		return nil
-	}
-
-	return err
-}
-
-// DeleteResourcesByApp deletes all resources for an app by label selector
-func (c *Client) DeleteResourcesByApp(appName string) error {
-	labelSelector := fmt.Sprintf("app=%s", appName)
-
-	// Delete common resource types
-	resourceTypes := []struct {
-		resource string
-		gvr      schema.GroupVersionResource
-	}{
-		{"deployments", schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "deployments"}},
-		{"services", schema.GroupVersionResource{Group: "", Version: "v1", Resource: "services"}},
-		{"secrets", schema.GroupVersionResource{Group: "", Version: "v1", Resource: "secrets"}},
-		{"configmaps", schema.GroupVersionResource{Group: "", Version: "v1", Resource: "configmaps"}},
-		{"ingresses", schema.GroupVersionResource{Group: "networking.k8s.io", Version: "v1", Resource: "ingresses"}},
-		{"horizontalpodautoscalers", schema.GroupVersionResource{Group: "autoscaling", Version: "v2", Resource: "horizontalpodautoscalers"}},
-	}
-
-	for _, rt := range resourceTypes {
-		if err := c.deleteResourcesByLabel(rt.gvr, labelSelector); err != nil {
-			fmt.Printf("⚠️  Warning: Failed to delete %s: %v\n", rt.resource, err)
-		}
-	}
-
-	return nil
-}
-
-// deleteResourcesByLabel deletes resources by label selector
-func (c *Client) deleteResourcesByLabel(gvr schema.GroupVersionResource, labelSelector string) error {
-	return c.dynamicClient.Resource(gvr).Namespace(c.namespace).DeleteCollection(
-		context.TODO(),
-		metav1.DeleteOptions{},
-		metav1.ListOptions{LabelSelector: labelSelector},
-	)
-}
-
 // GetServiceClusterIP returns the ClusterIP of a service
 func (c *Client) GetServiceClusterIP(serviceName, namespace string) (string, error) {
 	service, err := c.clientset.CoreV1().Services(namespace).Get(context.TODO(), serviceName, metav1.GetOptions{})
@@ -790,7 +654,8 @@ func (c *Client) UpdateEndpointsIP(endpointsName, namespace, ip string, port int
 	return nil
 }
 
-// CopyRegistrySecretsFromDefault copies all registry secrets from default namespace to target namespace
+// CopyRegistrySecretsFromDefault copies the registry secrets that users created in the default
+// namespace to the target namespace. Those of Shipyard belong to a single app.
 func (c *Client) CopyRegistrySecretsFromDefault(targetNamespace string) error {
 	// Get all docker registry secrets from default namespace
 	secrets, err := c.clientset.CoreV1().Secrets("default").List(context.TODO(), metav1.ListOptions{
@@ -801,12 +666,17 @@ func (c *Client) CopyRegistrySecretsFromDefault(targetNamespace string) error {
 	}
 
 	for _, secret := range secrets.Items {
+		if secret.Labels["managed-by"] == "shipyard" {
+			continue
+		}
+
 		// Create a copy in the target namespace
 		newSecret := &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{
-				Name:      secret.Name,
-				Namespace: targetNamespace,
-				Labels:    secret.Labels,
+				Name:        secret.Name,
+				Namespace:   targetNamespace,
+				Labels:      secret.Labels,
+				Annotations: map[string]string{copiedFromAnnotation: secret.Namespace},
 			},
 			Type: secret.Type,
 			Data: secret.Data,

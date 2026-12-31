@@ -101,6 +101,9 @@ kind: HorizontalPodAutoscaler
 metadata:
   name: {{ .App.GetDNSName }}-hpa
   namespace: {{ .App.GetNamespace }}
+  labels:
+    app: {{ .App.GetDNSName }}
+    managed-by: shipyard
 spec:
   scaleTargetRef:
     apiVersion: apps/v1

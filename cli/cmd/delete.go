@@ -2,14 +2,17 @@ package cmd
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/shipyard/cli/pkg/config"
+	"github.com/shipyard/cli/pkg/database"
 	"github.com/shipyard/cli/pkg/domains"
+	"github.com/shipyard/cli/pkg/k8s"
 	"github.com/shipyard/cli/pkg/manifests"
 	"github.com/spf13/cobra"
 )
@@ -18,24 +21,32 @@ var (
 	deleteAll     bool
 	forceDelete   bool
 	confirmDelete bool
+	forgetApp     bool
 )
 
 var deleteCmd = &cobra.Command{
 	Use:   "delete [app-name]",
 	Short: "Delete an application and all its resources",
 	Long: `Delete an application and clean up all associated resources:
-- Kubernetes resources (deployment, service, ingress, secrets, etc.)
+- Kubernetes resources (deployment, service, routes, secrets, etc.)
 - Local manifest files
 - Database entries
+
+When the cluster cannot be cleaned up, or does not have the app, local files and history
+are kept. Use --forget to drop them when the app no longer exists.
 
 Examples:
   shipyard delete                    # Delete current app (from paas.yaml)
   shipyard delete hello-world       # Delete specific app
   shipyard delete --all             # Delete all apps
-  shipyard delete --force           # Skip confirmation prompts`,
+  shipyard delete --force           # Skip confirmation prompts
+  shipyard delete old-app --forget  # Only drop local files and history`,
 	Args: cobra.MaximumNArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
-		runDelete(args)
+		if err := runDelete(args); err != nil {
+			fmt.Fprintf(os.Stderr, "❌ Deletion failed: %v\n", err)
+			os.Exit(1)
+		}
 	},
 }
 
@@ -44,374 +55,280 @@ func init() {
 	deleteCmd.Flags().BoolVar(&deleteAll, "all", false, "Delete all applications")
 	deleteCmd.Flags().BoolVar(&forceDelete, "force", false, "Force deletion without confirmation")
 	deleteCmd.Flags().BoolVar(&confirmDelete, "yes", false, "Automatically confirm deletion")
+	deleteCmd.Flags().BoolVar(&forgetApp, "forget", false, "Only drop local files and history, without looking at the cluster")
 }
 
-func runDelete(args []string) {
-	var appName string
-	var err error
-
-	if deleteAll {
-		err = deleteAllApps()
-	} else if len(args) > 0 && args[0] != "" {
-		// App name provided as argument
-		appName = args[0]
-		err = deleteApp(appName)
-	} else {
-		// Get app name from paas.yaml
-		config, err := manifests.LoadConfig("paas.yaml")
-		if err != nil {
-			fmt.Printf("❌ Failed to load paas.yaml: %v\n", err)
-			os.Exit(1)
-		}
-		appName = config.App.Name
-		err = deleteApp(appName)
+func runDelete(args []string) error {
+	if deleteAll && len(args) > 0 {
+		return errors.New("give an app name or --all, not both")
 	}
 
+	db, err := database.NewDB()
 	if err != nil {
-		fmt.Printf("❌ Deletion failed: %v\n", err)
-		os.Exit(1)
+		return err
 	}
+	defer db.Close()
+	if deleteAll && forgetApp {
+		return errors.New("--forget needs one app name")
+	}
+
+	var appName, namespace string
+	if len(args) > 0 {
+		appName = args[0]
+	} else if !deleteAll {
+		paas, err := manifests.LoadConfig("paas.yaml")
+		if err != nil {
+			return err
+		}
+		appName, namespace = paas.App.Name, paas.App.GetNamespace()
+	}
+	confirmed := forceDelete || confirmDelete
+	if forgetApp {
+		return forget(db, appName, confirmed)
+	}
+
+	client, err := k8s.NewClient()
+	if err != nil {
+		return fmt.Errorf("failed to create k8s client: %w", err)
+	}
+	if deleteAll {
+		return deleteAllApps(client, db)
+	}
+	return deleteApp(client, db, appName, namespace, confirmed)
 }
 
-func deleteApp(appName string) error {
-	fmt.Printf("🗑️  Preparing to delete app: %s\n", appName)
+// appManifestDir returns the directory of the manifests of an app, and whether it exists.
+func appManifestDir(appName string) (string, bool, error) {
+	// The name becomes a directory to remove
+	if appName == "" || appName == "." || appName == ".." || strings.ContainsAny(appName, `/\`) {
+		return "", false, fmt.Errorf("invalid app name %q", appName)
+	}
+	appsDir, err := config.GetAppsDir()
+	if err != nil {
+		return "", false, err
+	}
+	dir := filepath.Join(appsDir, appName)
+	_, err = os.Stat(dir)
+	return dir, err == nil, nil
+}
 
-	// Confirm deletion unless forced
-	if !forceDelete && !confirmDelete {
-		if !confirmDeletion(appName) {
-			fmt.Println("❌ Deletion cancelled")
-			return nil
+// deleteApp deletes an app from the cluster, then from this machine. namespace is the one of
+// paas.yaml, or "" when the user only gave a name.
+func deleteApp(client *k8s.Client, db *database.DB, appName, namespace string, confirmed bool) error {
+	manifestDir, hasFiles, err := appManifestDir(appName)
+	if err != nil {
+		return err
+	}
+	target, err := manifests.LocateForDeletion(client, db, appName, namespace, hasFiles)
+	if err != nil {
+		return err
+	}
+
+	if target.Client == nil {
+		fmt.Printf("ℹ️  %s was never deployed from this machine, and does not run on %s\n", appName, client.Server())
+		return forget(db, appName, confirmed)
+	}
+
+	namespace = target.Client.Namespace()
+	if !target.Running {
+		fmt.Printf("ℹ️  %s is not running any more: cleaning up what is left of it\n", appName)
+	}
+	local := "Local manifest files, database entries and deployment history"
+	if !target.ForgetLocal {
+		local = "Nothing on this machine: its files and history also cover the app of another namespace"
+	}
+	question := fmt.Sprintf(`⚠️  This will permanently delete the application '%s' and all its resources:
+   - Kubernetes deployment, service, routes and secrets in namespace '%s' of %s
+   - %s
+
+Are you sure you want to continue? [y/N]: `, appName, namespace, client.Server(), local)
+	if !confirmed {
+		if ok, err := confirm(question); err != nil || !ok {
+			return err
 		}
 	}
 
-	// Initialize version manager to get database connection
-	vm := manifests.NewVersionManager(appName)
-	defer vm.Close()
-
-	// Delete Kubernetes resources (including ingress)
-	fmt.Printf("☸️  Deleting Kubernetes resources for %s...\n", appName)
-	if err := deleteKubernetesResources(appName); err != nil {
-		fmt.Printf("⚠️  Warning: Failed to delete some Kubernetes resources: %v\n", err)
+	fmt.Printf("☸️  Deleting Kubernetes resources for %s in namespace %s...\n", appName, namespace)
+	if err := target.Client.DeleteApp(appName, target.Name); err != nil {
+		return fmt.Errorf("%w\nLocal files and history are kept: run the command again", err)
+	}
+	namespaceGone, err := target.Client.DeleteAppNamespace(target.Name)
+	if err != nil {
+		return fmt.Errorf("%w\nLocal files and history are kept: run the command again", err)
 	}
 
-	// Delete shared ingress files for this app's domains
-	fmt.Printf("🌐 Cleaning up ingress files...\n")
-	if err := deleteIngressFiles(appName); err != nil {
-		fmt.Printf("⚠️  Warning: Failed to delete ingress files: %v\n", err)
+	if target.ForgetLocal {
+		if err := deleteLocal(db, appName, manifestDir, namespace, namespaceGone); err != nil {
+			return fmt.Errorf("%w\nThe app is deleted from the cluster. Finish with: shipyard delete %s --forget", err, appName)
+		}
 	}
-
-	// Delete local manifest files (just the app directory)
-	fmt.Printf("📁 Cleaning up app manifest files...\n")
-	if err := deleteManifestFiles(appName); err != nil {
-		fmt.Printf("⚠️  Warning: Failed to delete manifest files: %v\n", err)
-	}
-
-	// Clean database entries (this will also clean up domain associations)
-	fmt.Printf("🗃️  Cleaning up database entries...\n")
-	if err := vm.DeleteApp(); err != nil {
-		fmt.Printf("⚠️  Warning: Failed to clean database: %v\n", err)
-	}
-
 	fmt.Printf("✅ Successfully deleted app: %s\n", appName)
+	if len(target.Elsewhere) > 0 {
+		fmt.Printf("⚠️  An app with this name also runs in %s. To delete it, set SHIPYARD_NAMESPACE to its namespace.\n",
+			strings.Join(target.Elsewhere, ", "))
+	}
 	return nil
 }
 
-func deleteAllApps() error {
-	fmt.Println("🗑️  Preparing to delete ALL applications")
-
-	if !forceDelete && !confirmDelete {
-		fmt.Print("⚠️  This will delete ALL applications and their data. Are you sure? [y/N]: ")
-		reader := bufio.NewReader(os.Stdin)
-		response, _ := reader.ReadString('\n')
-		response = strings.TrimSpace(strings.ToLower(response))
-
-		if response != "y" && response != "yes" {
-			fmt.Println("❌ Deletion cancelled")
-			return nil
+// forget drops what this machine knows about an app.
+func forget(db *database.DB, appName string, confirmed bool) error {
+	manifestDir, _, err := appManifestDir(appName)
+	if err != nil {
+		return err
+	}
+	names, err := knownApps(db)
+	if err != nil {
+		return err
+	}
+	known := false
+	for _, name := range names {
+		known = known || name == appName
+	}
+	if !known {
+		return fmt.Errorf("this machine does not know app %s", appName)
+	}
+	if !confirmed {
+		ok, err := confirm(fmt.Sprintf(
+			"⚠️  This will drop the manifests, domains and deployment history of '%s' from this machine. If it still runs, it keeps running. Continue? [y/N]: ", appName))
+		if err != nil || !ok {
+			return err
 		}
 	}
-
-	// Get all apps from manifests directory
-	manifestsDir, err := config.GetAppsDir()
-	if err != nil {
-		return fmt.Errorf("failed to get apps directory: %w", err)
+	if err := deleteLocal(db, appName, manifestDir, "", false); err != nil {
+		return err
 	}
+	fmt.Printf("✅ Forgot app: %s\n", appName)
+	return nil
+}
 
-	if _, err := os.Stat(manifestsDir); os.IsNotExist(err) {
+func deleteLocal(db *database.DB, appName, manifestDir, namespace string, namespaceGone bool) error {
+	if err := deleteLocalFiles(appName, manifestDir, namespace, namespaceGone); err != nil {
+		return err
+	}
+	if err := manifests.NewVersionManagerWithDB(appName, db).DeleteApp(); err != nil {
+		return fmt.Errorf("failed to clean database: %w", err)
+	}
+	return nil
+}
+
+func deleteAllApps(client *k8s.Client, db *database.DB) error {
+	names, err := knownApps(db)
+	if err != nil {
+		return err
+	}
+	if len(names) == 0 {
 		fmt.Println("ℹ️  No apps found to delete")
 		return nil
 	}
-
-	entries, err := os.ReadDir(manifestsDir)
-	if err != nil {
-		return fmt.Errorf("failed to read manifests directory: %w", err)
+	if !forceDelete && !confirmDelete {
+		ok, err := confirm(fmt.Sprintf(
+			"⚠️  This will delete %d applications and their data from %s: %s. Are you sure? [y/N]: ",
+			len(names), client.Server(), strings.Join(names, ", ")))
+		if err != nil || !ok {
+			return err
+		}
 	}
 
-	deletedCount := 0
+	var failed []error
+	for _, name := range names {
+		if err := deleteApp(client, db, name, "", true); err != nil {
+			failed = append(failed, fmt.Errorf("%s: %w", name, err))
+		}
+	}
+	fmt.Printf("%d of %d applications deleted\n", len(names)-len(failed), len(names))
+	return errors.Join(failed...)
+}
+
+// knownApps lists the apps of this machine: those in the database and those with manifests.
+func knownApps(db *database.DB) ([]string, error) {
+	found := map[string]bool{}
+	rows, err := db.GetConnection().Query("SELECT name FROM apps")
+	if err != nil {
+		return nil, fmt.Errorf("failed to list apps: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, fmt.Errorf("failed to list apps: %w", err)
+		}
+		found[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to list apps: %w", err)
+	}
+
+	appsDir, err := config.GetAppsDir()
+	if err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(appsDir)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, fmt.Errorf("failed to read manifests directory: %w", err)
+	}
 	for _, entry := range entries {
 		if entry.IsDir() {
-			appName := entry.Name()
-			fmt.Printf("🗑️  Deleting app: %s\n", appName)
-			if err := deleteApp(appName); err != nil {
-				fmt.Printf("⚠️  Failed to delete %s: %v\n", appName, err)
-			} else {
-				deletedCount++
-			}
+			found[entry.Name()] = true
 		}
 	}
 
-	// Clean up empty directories after deleting all apps
-	fmt.Printf("🧹 Cleaning up empty directories...\n")
-	manifestsBaseDir, _ := config.GetManifestsDir()
-	cleanupEmptyDirectories(manifestsBaseDir)
-
-	fmt.Printf("✅ Successfully deleted %d applications\n", deletedCount)
-	return nil
+	names := make([]string, 0, len(found))
+	for name := range found {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names, nil
 }
 
-func confirmDeletion(appName string) bool {
-	fmt.Printf("⚠️  This will permanently delete the application '%s' and all its resources:\n", appName)
-	fmt.Println("   - Kubernetes deployment, service, ingress, secrets")
-	fmt.Println("   - Local manifest files")
-	fmt.Println("   - Database entries and deployment history")
-	fmt.Print("\nAre you sure you want to continue? [y/N]: ")
-
-	reader := bufio.NewReader(os.Stdin)
-	response, _ := reader.ReadString('\n')
+// confirm asks a question. Without anybody to answer, as in a pipeline, it returns an error:
+// the caller must not believe that the work is done.
+func confirm(question string) (bool, error) {
+	fmt.Print(question)
+	response, err := bufio.NewReader(os.Stdin).ReadString('\n')
 	response = strings.TrimSpace(strings.ToLower(response))
-
-	return response == "y" || response == "yes"
+	if err != nil && response == "" {
+		return false, errors.New("nobody confirmed: use --yes to skip the question")
+	}
+	if response != "y" && response != "yes" {
+		fmt.Println("❌ Cancelled")
+		return false, nil
+	}
+	return true, nil
 }
 
-func deleteKubernetesResources(appName string) error {
-	// Create a Kubernetes client
-	client, err := manifests.CreateK8sClient()
+// deleteLocalFiles removes the manifests of an app, and the shared files that only it used.
+func deleteLocalFiles(appName, manifestDir, namespace string, namespaceGone bool) error {
+	sharedDir, err := config.GetSharedDir()
 	if err != nil {
-		return fmt.Errorf("failed to create Kubernetes client: %w", err)
+		return err
 	}
 
-	// Get apps directory from global config
-	appsDir, err := config.GetAppsDir()
-	if err != nil {
-		return fmt.Errorf("failed to get apps directory: %w", err)
+	var files []string
+	if namespaceGone {
+		files = append(files, filepath.Join(sharedDir, manifests.NamespaceFile(namespace)))
 	}
 
-	// Delete resources by applying manifests with --delete flag
-	manifestDir := filepath.Join(appsDir, appName)
-	if _, err := os.Stat(manifestDir); os.IsNotExist(err) {
-		fmt.Printf("ℹ️  No manifest directory found for %s\n", appName)
-		return nil
-	}
-
-	// Delete app resources
-	if err := manifests.DeleteManifestsFromDirectory(client, manifestDir); err != nil {
-		return fmt.Errorf("failed to delete app resources: %w", err)
-	}
-
-	// Also delete the namespace if it exists
-	namespaceName := appName // TODO: Add DNS validation warning if needed
-	fmt.Printf("🗑️  Deleting namespace: %s\n", namespaceName)
-	if err := deleteNamespace(namespaceName); err != nil {
-		fmt.Printf("⚠️  Warning: Failed to delete namespace %s: %v\n", namespaceName, err)
-	}
-
-	return nil
-}
-
-func deleteManifestFiles(appName string) error {
-	// Get apps directory from global config
-	appsDir, err := config.GetAppsDir()
-	if err != nil {
-		return fmt.Errorf("failed to get apps directory: %w", err)
-	}
-
-	manifestDir := filepath.Join(appsDir, appName)
-
-	// Check if directory exists
-	if _, err := os.Stat(manifestDir); os.IsNotExist(err) {
-		fmt.Printf("ℹ️  No manifest files found for %s\n", appName)
-		return nil
-	}
-
-	// Show what we're about to delete
-	fmt.Printf("🗑️  Deleting manifest directory: %s\n", manifestDir)
-
-	// List files being deleted for debug
-	files, err := os.ReadDir(manifestDir)
-	if err == nil {
-		for _, file := range files {
-			fmt.Printf("   - %s\n", file.Name())
-		}
-	}
-
-	// Remove the directory
-	err = os.RemoveAll(manifestDir)
-	if err != nil {
-		return fmt.Errorf("failed to remove directory %s: %w", manifestDir, err)
-	}
-
-	fmt.Printf("✅ Deleted manifest directory: %s\n", manifestDir)
-
-	// Clean up empty parent directories
-	manifestsBaseDir, _ := config.GetManifestsDir()
-	cleanupEmptyDirectories(manifestsBaseDir)
-
-	return nil
-}
-
-// deleteIngressFiles removes ingress files for domains associated with the app
-func deleteIngressFiles(appName string) error {
-	// Get domains manager
 	domainManager, err := domains.NewManager()
 	if err != nil {
 		return fmt.Errorf("failed to create domain manager: %w", err)
 	}
 	defer domainManager.Close()
-
-	// Get domains for this app
 	appDomains, err := domainManager.GetDomainsForApp(appName)
 	if err != nil {
 		return fmt.Errorf("failed to get domains for app %s: %w", appName, err)
 	}
-
-	if len(appDomains) == 0 {
-		fmt.Printf("ℹ️  No domains found for app %s\n", appName)
-		return nil
-	}
-
-	// Get shared directory
-	sharedDir, err := config.GetSharedDir()
-	if err != nil {
-		return fmt.Errorf("failed to get shared directory: %w", err)
-	}
-
-	// Group domains by base domain and check if we need to delete ingress files
-	baseDomains := make(map[string]bool)
 	for _, domain := range appDomains {
-		baseDomains[domain.BaseDomain] = true
+		// The next deploy of another app of this base domain writes the file again.
+		files = append(files, filepath.Join(sharedDir, domain.BaseDomain+".yaml"))
 	}
 
-	// For each base domain, check if there are other apps using it
-	for baseDomain := range baseDomains {
-		// Get all domains for this base domain
-		allDomainsForBase, err := domainManager.GetDomainsByBaseDomain(baseDomain)
-		if err != nil {
-			fmt.Printf("⚠️  Warning: Failed to get domains for base domain %s: %v\n", baseDomain, err)
-			continue
-		}
-
-		// Check if all domains for this base domain belong to the app being deleted
-		shouldDeleteIngress := true
-		for _, domain := range allDomainsForBase {
-			if domain.AppName != appName {
-				shouldDeleteIngress = false
-				break
-			}
-		}
-
-		if shouldDeleteIngress {
-			// Delete the ingress file
-			ingressFile := filepath.Join(sharedDir, fmt.Sprintf("%s.yaml", baseDomain))
-			if _, err := os.Stat(ingressFile); err == nil {
-				if err := os.Remove(ingressFile); err != nil {
-					fmt.Printf("⚠️  Warning: Failed to remove ingress file %s: %v\n", ingressFile, err)
-				} else {
-					fmt.Printf("🗑️  Removed ingress: %s\n", ingressFile)
-				}
-			}
-
-			// Also delete from Kubernetes
-			if err := deleteIngressFromKubernetes(baseDomain); err != nil {
-				fmt.Printf("⚠️  Warning: Failed to delete ingress from Kubernetes: %v\n", err)
-			}
-		} else {
-			fmt.Printf("ℹ️  Keeping ingress for %s (used by other apps)\n", baseDomain)
+	for _, file := range files {
+		if err := os.Remove(file); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("failed to remove %s: %w", file, err)
 		}
 	}
-
+	if err := os.RemoveAll(manifestDir); err != nil {
+		return fmt.Errorf("failed to remove directory %s: %w", manifestDir, err)
+	}
 	return nil
-}
-
-// deleteIngressFromKubernetes removes ingress from Kubernetes cluster
-func deleteIngressFromKubernetes(baseDomain string) error {
-	ingressName := fmt.Sprintf("%s-ingress", baseDomain)
-
-	fmt.Printf("🗑️  Deleting ingress %s from Kubernetes\n", ingressName)
-
-	// Use kubectl to delete the ingress directly
-	cmd := fmt.Sprintf("kubectl delete ingress %s --ignore-not-found=true", ingressName)
-
-	// Execute the command (this is a simple approach)
-	// In a production environment, you'd use proper subprocess execution
-	if err := executeKubectlCommand(cmd); err != nil {
-		fmt.Printf("⚠️  Warning: Could not delete ingress %s: %v\n", ingressName, err)
-	}
-
-	return nil
-}
-
-// executeKubectlCommand executes a kubectl command
-func executeKubectlCommand(cmdStr string) error {
-	fmt.Printf("📋 Executing: %s\n", cmdStr)
-
-	// Split the command string into parts
-	parts := strings.Fields(cmdStr)
-	if len(parts) == 0 {
-		return fmt.Errorf("empty command")
-	}
-
-	// Execute the command
-	cmd := exec.Command(parts[0], parts[1:]...)
-	output, err := cmd.CombinedOutput()
-
-	if err != nil {
-		return fmt.Errorf("command failed: %w, output: %s", err, string(output))
-	}
-
-	if len(output) > 0 {
-		fmt.Printf("✅ %s\n", strings.TrimSpace(string(output)))
-	}
-
-	return nil
-}
-
-// cleanupEmptyDirectories removes empty directories recursively starting from the given path
-func cleanupEmptyDirectories(startPath string) {
-	// Check if the directory exists
-	if _, err := os.Stat(startPath); os.IsNotExist(err) {
-		return
-	}
-
-	// Read the directory contents
-	entries, err := os.ReadDir(startPath)
-	if err != nil {
-		return
-	}
-
-	// Recursively clean subdirectories first
-	for _, entry := range entries {
-		if entry.IsDir() {
-			subPath := fmt.Sprintf("%s/%s", startPath, entry.Name())
-			cleanupEmptyDirectories(subPath)
-		}
-	}
-
-	// Re-read directory contents after cleaning subdirectories
-	entries, err = os.ReadDir(startPath)
-	if err != nil {
-		return
-	}
-
-	// If directory is now empty, remove it (but not the root manifests directory)
-	manifestsBaseDir, _ := config.GetManifestsDir()
-	if len(entries) == 0 && startPath != manifestsBaseDir {
-		fmt.Printf("🧹 Removing empty directory: %s\n", startPath)
-		os.Remove(startPath)
-	}
-}
-
-// deleteNamespace deletes a Kubernetes namespace
-func deleteNamespace(namespaceName string) error {
-	cmd := fmt.Sprintf("kubectl delete namespace %s --ignore-not-found=true", namespaceName)
-	return executeKubectlCommand(cmd)
 }
