@@ -1,7 +1,9 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"strconv"
 	"strings"
@@ -14,14 +16,24 @@ import (
 var rollbackCmd = &cobra.Command{
 	Use:   "rollback [version|image-tag]",
 	Short: "Rollback to a previous deployment version",
-	Long: `Rollback your application to a previous deployment version.
+	Long: `Rollback your application to a previous deployment version: its exact image, and the
+configuration that it had. Only the secrets are those of paas.yaml, because the history does not
+keep them.
+
 You can specify either a version (e.g., v1634567890) or an image tag (e.g., v1.2.3).
-If no version is specified, it will show an interactive list of deployments.`,
+If no version is specified, it will show an interactive list of deployments.
+In a script, --previous chooses the last one that worked before the latest deployment.`,
+	Args: cobra.MaximumNArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
-		var targetVersion string
-		if len(args) > 0 {
-			targetVersion = args[0]
-			if err := runRollback(targetVersion); err != nil {
+		if rollbackPrevious && len(args) > 0 {
+			log.Fatal("Rollback failed: give a version or --previous, not both")
+		}
+		if rollbackPrevious || len(args) > 0 {
+			identifier := ""
+			if len(args) > 0 {
+				identifier = args[0]
+			}
+			if err := runRollback(identifier); err != nil {
 				log.Fatalf("Rollback failed: %v", err)
 			}
 		} else {
@@ -33,10 +45,17 @@ If no version is specified, it will show an interactive list of deployments.`,
 	},
 }
 
+var rollbackPrevious bool
+
+func init() {
+	rollbackCmd.Flags().BoolVar(&rollbackPrevious, "previous", false, "Rollback to the last deployment that worked before the latest one, without questions")
+}
+
+// runRollback goes back to a version or an image tag, or to the previous version for "".
 func runRollback(targetIdentifier string) error {
 	fmt.Println("🔄 Starting rollback...")
 
-	// Parse current config to get app name
+	// It gives the name, the namespace and the secrets of the app
 	config, err := loadValidConfig("paas.yaml")
 	if err != nil {
 		return err
@@ -48,13 +67,10 @@ func runRollback(targetIdentifier string) error {
 	var targetVersion *manifests.DeploymentVersion
 
 	if targetIdentifier == "" {
-		// No version specified, get latest successful
-		fmt.Println("🔍 Finding latest successful deployment...")
-		targetVersion, err = versionManager.GetLatestSuccessfulVersion()
+		targetVersion, err = versionManager.PreviousVersion()
 		if err != nil {
-			return fmt.Errorf("failed to find successful deployment: %w", err)
+			return err
 		}
-		fmt.Printf("📍 Found latest successful: %s (%s)\n", targetVersion.Version, targetVersion.ImageTag)
 	} else {
 		// Specific version requested
 		fmt.Printf("🔍 Looking for version: %s\n", targetIdentifier)
@@ -70,8 +86,13 @@ func runRollback(targetIdentifier string) error {
 	fmt.Printf("   Image: %s\n", targetVersion.Image)
 	fmt.Printf("   Deployed: %s\n", targetVersion.Timestamp.Local().Format("2006-01-02 15:04:05"))
 
-	// Update current config with target version's image
-	config.App.Image = targetVersion.Image
+	if _, exact := targetVersion.PinnedImage(); !exact {
+		fmt.Printf("⚠️  The digest of this image is not known: if its tag moved since then, the image is another one\n")
+	}
+	config, err = targetVersion.RestoredConfig(config)
+	if err != nil {
+		return err
+	}
 
 	// Create new deployment version for the rollback
 	newVersionManager := manifests.NewVersionManager(config.App.Name)
@@ -99,6 +120,10 @@ func runRollback(targetIdentifier string) error {
 	if err := generator.KeepRegistrySecrets(client); err != nil {
 		newVersionManager.UpdateVersionError(rollbackVersion.Version, err.Error())
 		return err
+	}
+
+	if rollbackPrevious {
+		generator.DoNotAsk()
 	}
 
 	fmt.Printf("📦 Generating rollback manifests...\n")
@@ -134,9 +159,12 @@ func runRollback(targetIdentifier string) error {
 		fmt.Printf("⚠️  Warning: failed to update version status: %v\n", err)
 	}
 
+	saveDigest(client, newVersionManager, config, rollbackVersion.Version)
+
 	fmt.Printf("✅ Rollback successful!\n")
 	fmt.Printf("   Rolled back from current to %s (%s)\n", targetVersion.Version, targetVersion.ImageTag)
 	fmt.Printf("   New deployment version: %s\n", rollbackVersion.Version)
+	fmt.Println("💡 paas.yaml did not change: correct it before the next deploy, which applies it again.")
 
 	return nil
 }
@@ -214,7 +242,9 @@ func runRollbackInteractive() error {
 
 	fmt.Print("\nSelect deployment to rollback to: ")
 	var choice string
-	fmt.Scanln(&choice)
+	if _, err := fmt.Scanln(&choice); errors.Is(err, io.EOF) {
+		return fmt.Errorf("nobody can answer here: give a version, or use --previous")
+	}
 
 	if choice == "0" || strings.TrimSpace(choice) == "" {
 		fmt.Println("❌ Rollback cancelled")

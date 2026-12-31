@@ -162,7 +162,86 @@ func TestRedeployAndRollback(t *testing.T) {
 	if _, err := u.shipyard(dir, 2*time.Minute, "rollback", "v1.10.2"); err != nil {
 		t.Fatal(err)
 	}
-	check(t, expectImage(name, name, imageV1))
+	check(t, expectPinned(name, imageV1))
+}
+
+// expectPinned checks that a rollback asks for an exact image.
+func expectPinned(name, image string) error {
+	got, err := deployedImage(name, name)
+	if err == nil && !strings.HasPrefix(got, image+"@sha256:") {
+		err = fmt.Errorf("the image is %s, want %s with a digest", got, image)
+	}
+	return err
+}
+
+// A rollback restores the settings too, and the same image even if its tag moved.
+func TestRollbackRestoresEverything(t *testing.T) {
+	t.Parallel()
+	u := newUser(t)
+	name, registry := unique("e2e-restore"), unique("e2e-registry")
+	cleanNamespaces(t, name, registry)
+	for _, args := range [][]string{
+		{"create", "namespace", registry},
+		{"-n", registry, "create", "deployment", "registry", "--image=registry:2", "--port=5000"},
+		{"-n", registry, "expose", "deployment", "registry", "--type=NodePort", "--port=5000"},
+		{"-n", registry, "rollout", "status", "deployment/registry", "--timeout=90s"},
+	} {
+		if _, err := kubectl(args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	port, err := kubectl("-n", registry, "get", "service", "registry", "-o", "jsonpath={.spec.ports[0].nodePort}")
+	check(t, err)
+	image := "localhost:" + port + "/whoami:latest" // containerd accepts plain HTTP on localhost only
+	tagAs := func(source string) {
+		t.Helper()
+		if out, err := kubectl("-n", registry, "run", "copy-"+strings.ReplaceAll(source[len(source)-3:], ".", "-"), "--rm", "-i", "--restart=Never",
+			"--image=gcr.io/go-containerregistry/crane:v0.20.3", "--", "copy", "--insecure", source, "registry:5000/whoami:latest"); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+	}
+	// The digest that the pod runs, the variable, and the memory limit
+	running := func() string {
+		t.Helper()
+		out, err := kubectl("-n", name, "get", "pods", "-l", "app="+name, "--field-selector=status.phase=Running", "-o",
+			`jsonpath={range .items[?(@.status.containerStatuses[0].ready==true)]}{.status.containerStatuses[0].imageID} {.spec.containers[0].env[?(@.name=="COLOR")].value} {.spec.containers[0].resources.limits.memory}{end}`)
+		check(t, err)
+		return out
+	}
+	config := func(color, host string) string {
+		return strings.Replace(whoami(name, image, 80, "domains: ["+host+"]\n"), "env:\n", "env:\n  COLOR: "+color+"\n", 1)
+	}
+	oldHost, newHost := "old-"+name+".test", "new-"+name+".test"
+
+	// No other test runs these two: the cluster gives an image a single name
+	tagAs("traefik/whoami:v1.10.0")
+	dir := u.app(name, config("blue", oldHost))
+	u.mustDeploy(dir)
+	before := running()
+	if !strings.Contains(before, "@sha256:") || !strings.Contains(before, " blue 32Mi") {
+		t.Fatalf("first version: %s", before)
+	}
+
+	tagAs("traefik/whoami:v1.10.1")
+	u.app(name, strings.Replace(config("red", newHost), "32Mi", "40Mi", 1))
+	u.mustDeploy(dir)
+	check(t, expectServedBy(newHost, name))
+	after := running()
+	if !strings.Contains(after, " red 40Mi") || strings.Fields(after)[0] == strings.Fields(before)[0] {
+		t.Fatalf("second version: %s, first one: %s", after, before)
+	}
+
+	if _, err := u.shipyard(dir, 2*time.Minute, "rollback", "--previous"); err != nil {
+		t.Fatal(err)
+	}
+	check(t, eventually(15*time.Second, func() error { // the old pod may still be stopping
+		if got := running(); got != before {
+			return fmt.Errorf("after the rollback: %s, want %s", got, before)
+		}
+		return nil
+	}))
+	check(t, expectHosts(name, oldHost))
+	check(t, expectServedBy(oldHost, name))
 }
 
 func TestBrokenVersionFailsTheDeploy(t *testing.T) {
@@ -211,7 +290,9 @@ func TestBrokenVersionFailsTheDeploy(t *testing.T) {
 
 			// The failed version is not offered as a rollback target.
 			out, err := u.shipyard(dir, time.Minute, "rollback")
-			check(t, err)
+			if err == nil {
+				t.Error("rollback claims a success although nobody chose a version")
+			}
 			if !strings.Contains(out, "\n1 ") || strings.Contains(out, "\n2 ") {
 				t.Errorf("rollback should offer the first version only:\n%s", out)
 			}
@@ -310,7 +391,7 @@ func TestCICDMode(t *testing.T) {
 	if _, err := u.shipyard(dir, 2*time.Minute, "rollback", "v1.10.2"); err != nil {
 		t.Fatal(err)
 	}
-	check(t, expectImage(name, name, imageV1))
+	check(t, expectPinned(name, imageV1))
 
 	if _, err := u.shipyard(dir, 2*time.Minute, "deploy", "--image", imageV2); err != nil {
 		t.Fatal(err)

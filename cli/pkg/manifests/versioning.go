@@ -66,9 +66,6 @@ func (vm *VersionManager) GenerateVersion(config *Config) (*DeploymentVersion, e
 	// Extract image tag from image
 	imageTag := extractImageTag(config.App.Image)
 
-	// Generate image hash (simplified - in real use, would fetch from registry)
-	imageHash := vm.generateImageHash(config.App.Image)
-
 	// Generate config hash
 	configHash, err := vm.generateConfigHash(config)
 	if err != nil {
@@ -79,7 +76,7 @@ func (vm *VersionManager) GenerateVersion(config *Config) (*DeploymentVersion, e
 		Version:    version,
 		Image:      config.App.Image,
 		ImageTag:   imageTag,
-		ImageHash:  imageHash,
+		ImageHash:  imageDigest(config.App.Image), // SaveDigest adds the one that the cluster pulled
 		Timestamp:  now,
 		Config:     config,
 		ConfigHash: configHash,
@@ -491,10 +488,64 @@ func (vm *VersionManager) Close() error {
 	return vm.db.Close()
 }
 
-// generateImageHash creates a hash for the image (simplified)
-func (vm *VersionManager) generateImageHash(image string) string {
-	hash := sha256.Sum256([]byte(image))
-	return fmt.Sprintf("%x", hash)[:12]
+// SaveDigest keeps the digest of the image that the cluster runs for a version.
+func (vm *VersionManager) SaveDigest(version, digest string) error {
+	_, err := vm.db.GetConnection().Exec(`
+		UPDATE deployments SET image_hash = ?
+		WHERE version = ? AND app_id = (SELECT id FROM apps WHERE name = ?)`, digest, version, vm.appName)
+	if err != nil {
+		return fmt.Errorf("failed to save the digest of the image: %w", err)
+	}
+	return nil
+}
+
+// PreviousVersion returns the last deployment that worked before the latest one.
+func (vm *VersionManager) PreviousVersion() (*DeploymentVersion, error) {
+	versions, err := vm.ListVersions(0)
+	if err != nil {
+		return nil, err
+	}
+	for i, version := range versions {
+		if i > 0 && version.Status == "success" {
+			return vm.GetVersionByIdentifier(version.Version)
+		}
+	}
+	return nil, fmt.Errorf("no deployment worked before the latest one")
+}
+
+// imageDigest returns the digest of an image reference, or "".
+func imageDigest(image string) string {
+	_, digest, _ := strings.Cut(image, "@")
+	return digest
+}
+
+// PinnedImage returns the exact image of a version: a tag such as latest can lead to another one
+// since then. It reports false when the digest is not known.
+func (v *DeploymentVersion) PinnedImage() (string, bool) {
+	if imageDigest(v.Image) != "" {
+		return v.Image, true
+	}
+	// Older versions saved a hash of the name there
+	if !strings.HasPrefix(v.ImageHash, "sha256:") {
+		return v.Image, false
+	}
+	return v.Image + "@" + v.ImageHash, true
+}
+
+// RestoredConfig returns the whole configuration of a version, for the app that paas.yaml
+// describes now. The app stays in its namespace. The secrets are those of paas.yaml, because the
+// history does not keep them.
+func (v *DeploymentVersion) RestoredConfig(current *Config) (*Config, error) {
+	config := *v.Config
+	config.App.Name = current.App.Name
+	config.App.Namespace = current.App.Namespace
+	config.App.Image, _ = v.PinnedImage()
+	config.CICD = current.CICD
+	config.Secrets = current.Secrets
+	if problems := config.problems(); len(problems) > 0 {
+		return nil, fmt.Errorf("the configuration of %s cannot be used any more:\n   - %s", v.Version, strings.Join(problems, "\n   - "))
+	}
+	return &config, nil
 }
 
 // generateConfigHash creates a hash for the configuration

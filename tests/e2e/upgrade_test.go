@@ -106,7 +106,7 @@ func TestUpgradeFromOldVersion(t *testing.T) {
 		}
 		return err
 	}))
-	_, err = u.shipyard(dirs[shop], 2*time.Minute, "rollback")
+	_, err = u.shipyard(dirs[shop], 2*time.Minute, "rollback", "--previous")
 	check(t, err)
 	expectOnline()
 }

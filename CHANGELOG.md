@@ -17,8 +17,13 @@ Deploy your apps once to get the redirect to HTTPS. From v0.1.0, their pods do n
 - `collect` and `health` say that the health is unknown when no check could run
 - The installer no longer says that it changed your shell config when it did not
 
+- `rollback` restores the whole configuration of a version, not only its image: variables, resources, scaling, health checks and domains. It also brings back the exact image, even if its tag moved, for the versions deployed from now on. Secrets stay those of `paas.yaml`
 - The installer on Linux finishes without a terminal, for example in a script. An email for Let's Encrypt is now optional
 - The installer creates `/usr/local/bin` when a Mac does not have it
+
+### New
+
+- `rollback --previous` goes back to the last deployment that worked before the latest one, without questions. In a script, `rollback` alone did nothing and claimed a success: it is now an error
 
 ### Security
 

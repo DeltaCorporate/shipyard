@@ -14,45 +14,50 @@ shipyard rollback [version|image-tag] [flags]
 
 ## Arguments
 
-- `version|image-tag` (optional) - Specific version or image tag to rollback to. If not provided, rollback to latest successful deployment.
+- `version|image-tag` (optional) - Version or image tag to go back to. Without it, Shipyard lists the deployments that worked and asks which one.
 
 ## Flags
 
 ```
-  -h, --help   help for rollback
+  -h, --help       help for rollback
+      --previous   Rollback to the last deployment that worked before the latest one, without questions
 ```
 
-## How Rollback Works
+## What Comes Back
 
-1. **Finds target version** - Either specified or latest successful
-2. **Creates new deployment** - Generates new version ID for the rollback
-3. **Updates manifests** - Regenerates Kubernetes files with previous image
-4. **Applies changes** - Deploys the rollback to Kubernetes
-5. **Tracks rollback** - Records the rollback in deployment history
+A rollback restores the whole configuration of the version: environment variables, resources, scaling, health checks, service and domains. It also restores the exact image. Shipyard saves its digest at each deployment, so you get the same image even if a tag such as `latest` moved since then.
+
+Some things do not come back:
+
+- **Secrets** are those of the current `paas.yaml`, because Shipyard does not keep them in its history
+- **The namespace** stays the current one
+- **Data**, such as the content of a database
+
+`paas.yaml` does not change either. Correct it before the next `shipyard deploy`, which applies it again.
+
+Sometimes Shipyard does not know the digest: for versions deployed before v0.1.1, for images imported into the cluster by hand, and for images that the server already had from another registry. The rollback then uses the tag, and says so.
 
 ## Examples
 
-### Rollback to Latest Successful
+### Rollback to the Previous Version
 
 ```bash
-# Automatic rollback to last working deployment
-shipyard rollback
+shipyard rollback --previous
 ```
 
 Output:
 ```
 🔄 Starting rollback...
-🔍 Finding latest successful deployment...
-📍 Found latest successful: v1703120000 (v1.2.0)
 🎯 Rolling back to:
-   Version: v1703120000
+   Version: v1703120000000
    Image: myapp:v1.2.0
    Deployed: 2024-01-15 14:30:00
 📦 Generating rollback manifests...
 ☸️  Applying rollback to Kubernetes cluster...
 ✅ Rollback successful!
-   Rolled back from current to v1703120000 (v1.2.0)
-   New deployment version: v1703123456
+   Rolled back from current to v1703120000000 (v1.2.0)
+   New deployment version: v1703123456000
+💡 paas.yaml did not change: correct it before the next deploy, which applies it again.
 ```
 
 ### Rollback to Specific Version
@@ -96,22 +101,15 @@ v1703118000    myapp:v1.1.0    success   2024-01-15 13:15:00
 
 ## Safety Features
 
-### Automatic Target Selection
+### Target Selection
 
-If no version specified, Shipyard automatically finds the latest successful deployment:
+`--previous` and the list only offer deployments that worked. Run `--previous` twice, and you are back to where you were.
 
-```bash
-shipyard rollback
-# Automatically skips failed deployments
-# Finds last deployment with status "success"
-```
+In a script, where nobody can answer, `shipyard rollback` alone is an error.
 
 ### Configuration Validation
 
-Rollback validates the target deployment:
-- Version exists in deployment history
-- Image is still accessible
-- Configuration is compatible
+Before it changes anything, a rollback checks that the version exists and that its configuration is still valid.
 
 ### Graceful Failure
 
@@ -133,7 +131,7 @@ shipyard status
 shipyard logs web-app
 
 # If broken, rollback immediately
-shipyard rollback
+shipyard rollback --previous
 ```
 
 ### Planned Rollback
@@ -153,7 +151,7 @@ shipyard status
 
 ```bash
 # Quick rollback during incident
-shipyard rollback
+shipyard rollback --previous
 
 # Monitor the rollback
 shipyard logs web-app --follow
@@ -168,7 +166,7 @@ shipyard logs web-app --follow
   run: |
     if ! shipyard deploy; then
       echo "Deployment failed, rolling back..."
-      shipyard rollback
+      shipyard rollback --previous
       exit 1
     fi
 ```
@@ -187,12 +185,12 @@ if shipyard deploy; then
   sleep 30
   if ! curl -f https://app.example.com/health; then
     echo "❌ Health check failed, rolling back"
-    shipyard rollback
+    shipyard rollback --previous
     exit 1
   fi
 else
   echo "❌ Deployment failed, rolling back"
-  shipyard rollback
+  shipyard rollback --previous
   exit 1
 fi
 ```

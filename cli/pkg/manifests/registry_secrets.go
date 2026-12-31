@@ -22,8 +22,11 @@ func (g *Generator) GenerateRegistrySecrets() ([]string, error) {
 
 	var selectedRegistries []*registry.Registry
 
-	// Always use interactive selection
-	selectedRegistries, err = manager.SelectRegistriesInteractive(g.config.App.Image)
+	if g.quiet {
+		err = registry.ErrNoAnswer
+	} else {
+		selectedRegistries, err = manager.SelectRegistriesInteractive(g.config.App.Image)
+	}
 	if errors.Is(err, registry.ErrNoAnswer) {
 		if len(g.deployedSecrets) > 0 {
 			fmt.Printf("🔐 Keeping registry secrets: %s\n", strings.Join(g.deployedSecrets, ", "))

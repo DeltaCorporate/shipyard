@@ -124,7 +124,7 @@ Cette commande va :
 ### Rollback en cas de problème
 
 ```bash
-./shipyard rollback                    # Rollback automatique vers dernière version stable
+./shipyard rollback --previous         # Rollback vers la version précédente qui marchait
 ./shipyard rollback v1634567890        # Rollback vers version spécifique
 ./shipyard rollback v1.2.3            # Rollback vers tag d'image spécifique
 ```

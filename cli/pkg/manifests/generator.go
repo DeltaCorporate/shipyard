@@ -19,6 +19,7 @@ type Generator struct {
 	version          *DeploymentVersion // Add version tracking
 	imagePullSecrets []string           // Registry secrets for private images
 	deployedSecrets  []string           // Those of the running version
+	quiet            bool               // Keep them without asking
 	secrets          []runtime.Object   // For the cluster only: they never touch the disk
 }
 
@@ -55,6 +56,9 @@ func NewGeneratorWithVersion(cfg *Config, version *DeploymentVersion) *Generator
 		imagePullSecrets: []string{},
 	}
 }
+
+// DoNotAsk keeps the registry secrets of the running version without any question.
+func (g *Generator) DoNotAsk() { g.quiet = true }
 
 // KeepRegistrySecrets reads the registry secrets of the running version. They stay when nobody
 // answers the question about registries, for example in a pipeline.

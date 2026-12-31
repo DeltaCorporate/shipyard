@@ -57,6 +57,17 @@ func selectImage(flag, configured, deployed string, cicd bool) (string, error) {
 	return image, nil
 }
 
+// saveDigest keeps the exact image of a deployment for later rollbacks.
+func saveDigest(client *k8s.Client, versions *manifests.VersionManager, config *manifests.Config, version string) {
+	digest, err := client.RunningDigest(config.App.GetDNSName(), config.App.GetNamespace(), config.App.Image)
+	if err == nil && digest != "" {
+		err = versions.SaveDigest(version, digest)
+	}
+	if err != nil {
+		fmt.Printf("⚠️  Warning: a rollback to this version will use its tag, because its digest is not known: %v\n", err)
+	}
+}
+
 func runDeploy() error {
 	// Check for updates (non-blocking)
 	go versionpkg.NotifyIfUpdateAvailable(versionpkg.Current)
@@ -150,6 +161,8 @@ func runDeploy() error {
 	if err := versionManager.UpdateVersionStatus(deployVersion.Version, "success"); err != nil {
 		fmt.Printf("⚠️  Warning: failed to update version status: %v\n", err)
 	}
+
+	saveDigest(client, versionManager, config, deployVersion.Version)
 
 	fmt.Printf("✅ Deployment successful!\n")
 	fmt.Printf("   App: %s\n", config.App.Name)
