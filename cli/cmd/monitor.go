@@ -390,20 +390,17 @@ func (m *MonitorDisplay) getAppStatus(app monitoring.App, alertsOnly bool) (moni
 }
 
 func (m *MonitorDisplay) getAppMetrics(client *k8s.Client, name string) (*monitoring.AppMetrics, error) {
-	// Get pod metrics from Kubernetes
-	podMetrics, err := client.GetPodMetrics(name)
+	pods, err := client.GetPods(name)
+	if err != nil {
+		return nil, err
+	}
+	podMetrics, err := client.GetPodMetrics(name, pods)
 	if err != nil {
 		return nil, err
 	}
 
 	if len(podMetrics) == 0 {
 		return nil, fmt.Errorf("no pod metrics available")
-	}
-
-	// Get pods for counting
-	pods, err := client.GetPods(name)
-	if err != nil {
-		return nil, err
 	}
 
 	// Calculate aggregate metrics

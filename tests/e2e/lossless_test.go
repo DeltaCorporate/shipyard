@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A deploy replaces the pods while people use the app: no request may fail.
@@ -30,6 +31,14 @@ func TestDeployLosesNoRequest(t *testing.T) {
 			watchers = append(watchers, watch(host, name))
 		}
 		u.mustDeploy(u.app(name, config(round)))
+		// The old pod only stops after the end of the deploy
+		check(t, eventually(time.Minute, func() error {
+			pods, err := kubectl("-n", name, "get", "pods", "-l", "app="+name, "-o", "name")
+			if err == nil && len(strings.Fields(pods)) != 1 {
+				err = fmt.Errorf("the old pod is still there: %s", pods)
+			}
+			return err
+		}))
 		total := 0
 		var failed []string
 		for _, stop := range watchers {

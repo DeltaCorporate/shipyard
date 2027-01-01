@@ -358,19 +358,22 @@ func (c *Client) removeStopDelay(deployment *unstructured.Unstructured) error {
 	if !removed {
 		return nil
 	}
+	running := "a version that could not be read"
 	server, err := c.clientset.Discovery().ServerVersion()
-	if err != nil {
+	switch {
+	case err == nil:
+		running = server.GitVersion
+		if version, err := utilversion.ParseGeneric(running); err == nil && version.AtLeast(stopDelayVersion) {
+			return nil
+		}
+	case k8serrors.IsForbidden(err), k8serrors.IsUnauthorized(err), k8serrors.IsNotFound(err):
+		// Every account can read it by default, but a cluster or a proxy can refuse
+	default:
+		// The next deploy would have the delay again, and restart the app for it
 		return fmt.Errorf("failed to read the version of the cluster: %w", err)
 	}
-	version, err := utilversion.ParseGeneric(server.GitVersion)
-	if err != nil {
-		return fmt.Errorf("failed to read the version of the cluster: %w", err)
-	}
-	if version.AtLeast(stopDelayVersion) {
-		return nil
-	}
-	fmt.Printf("⚠️  Deploys can lose a few requests on Kubernetes %s: from %s on, the old pods answer until the new ones get the traffic\n",
-		server.GitVersion, stopDelayVersion)
+	fmt.Printf("⚠️  This deploy can lose a few requests. The old pods can only wait for the new ones to get the traffic from Kubernetes %s on, and the cluster has %s\n",
+		stopDelayVersion, running)
 	return unstructured.SetNestedSlice(deployment.Object, containers, "spec", "template", "spec", "containers")
 }
 
@@ -439,8 +442,8 @@ func (c *Client) GetPods(appName string) ([]corev1.Pod, error) {
 	return running, nil
 }
 
-// GetPodMetrics returns metrics for pods of a given app
-func (c *Client) GetPodMetrics(appName string) ([]metricsv1beta1.PodMetrics, error) {
+// GetPodMetrics returns the metrics of these pods of a given app
+func (c *Client) GetPodMetrics(appName string, pods []corev1.Pod) ([]metricsv1beta1.PodMetrics, error) {
 	podMetrics, err := c.metricsClient.MetricsV1beta1().PodMetricses(c.namespace).List(
 		context.TODO(), metav1.ListOptions{
 			LabelSelector: fmt.Sprintf("app=%s", appName),
@@ -448,7 +451,17 @@ func (c *Client) GetPodMetrics(appName string) ([]metricsv1beta1.PodMetrics, err
 	if err != nil {
 		return nil, err
 	}
-	return podMetrics.Items, nil
+	wanted := map[string]bool{}
+	for _, pod := range pods {
+		wanted[pod.Name] = true
+	}
+	var found []metricsv1beta1.PodMetrics
+	for _, item := range podMetrics.Items {
+		if wanted[item.Name] {
+			found = append(found, item)
+		}
+	}
+	return found, nil
 }
 
 // PodUsage adds up the CPU, in millicores, and the memory, in bytes, of the containers of a pod.

@@ -49,7 +49,13 @@ Expected output:
    Status: 1/1 pods running
 ```
 
-Your app stays online meanwhile. Shipyard starts the new pods first, and the old ones go on answering for 10 seconds after the new ones are ready, so that no request is lost. Then each old pod receives `SIGTERM` and has 30 seconds to finish its work. This needs Kubernetes 1.30 or later: on an older cluster, a deploy can lose the requests of about a second.
+Your app stays online meanwhile. Kubernetes replaces the pods a few at a time, and an old pod goes on answering for 10 seconds after it is told to stop, so that no request is lost while the traffic moves to the new ones. Then it receives `SIGTERM` and has 30 seconds to finish its work.
+
+- **Long requests:** those that last more than 10 seconds, such as uploads, are only safe if your app finishes them after `SIGTERM`.
+- **Changing `app.port`:** the domains of the app answer 404 until the new pods are ready. Do it at a quiet moment.
+- **Small servers:** an old pod keeps its memory for these 10 seconds. Without room for one more pod, the deploy takes longer.
+- **Apps that hang:** the 10 seconds also apply when the liveness check restarts an app.
+- **Before Kubernetes 1.30:** the cluster cannot wait, and a deploy can lose the requests of about a second. `shipyard deploy` warns you.
 
 ### 3. Verify Deployment
 

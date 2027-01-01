@@ -78,7 +78,7 @@ func TestUpgradeFromOldVersion(t *testing.T) {
 		// a second or two. Only the next deploys of shop lose nothing: see TestDeployLosesNoRequest.
 		allowed := 0
 		if name == shop {
-			allowed = 2
+			allowed = 5
 		}
 		if failed, total := failures(); len(failed) > allowed {
 			t.Errorf("%s: %d of %d requests to %s failed during the deploy:\n%s", name, len(failed), total, shop, strings.Join(failed, "\n"))

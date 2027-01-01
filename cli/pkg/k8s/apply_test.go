@@ -2,16 +2,20 @@ package k8s
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	apiversion "k8s.io/apimachinery/pkg/version"
 	fakediscovery "k8s.io/client-go/discovery/fake"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
+	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 const scalableApp = `apiVersion: apps/v1
@@ -160,5 +164,37 @@ func TestGetPodsSkipsThoseThatStop(t *testing.T) {
 	pods, err := c.GetPods("blog")
 	if err != nil || len(pods) != 1 || pods[0].Name != "new" {
 		t.Errorf("got %v, %v", pods, err)
+	}
+}
+
+func TestDeployWithoutTheVersionOfTheCluster(t *testing.T) {
+	version := schema.GroupResource{Resource: "version"}
+	for name, tc := range map[string]struct {
+		answer  error
+		deploys bool
+	}{
+		"refused":    {k8serrors.NewForbidden(version, "", nil), true},
+		"no network": {errors.New("connection refused"), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := deleteClient("blog")
+			c.clientset.(*fake.Clientset).PrependReactor("get", "version", func(k8stesting.Action) (bool, runtime.Object, error) {
+				return true, nil, tc.answer
+			})
+			if err := c.applyYAML([]byte(delayedApp)); (err == nil) != tc.deploys {
+				t.Fatal(err)
+			}
+			got, err := c.dynamicClient.Resource(deploymentResource).Namespace("blog").Get(context.TODO(), "blog", metav1.GetOptions{})
+			if (err == nil) != tc.deploys {
+				t.Fatal(err)
+			}
+			if err != nil {
+				return
+			}
+			containers, _, _ := unstructured.NestedSlice(got.Object, "spec", "template", "spec", "containers")
+			if _, found := containers[0].(map[string]interface{})["lifecycle"]; found {
+				t.Error("the cluster may refuse the delay")
+			}
+		})
 	}
 }
