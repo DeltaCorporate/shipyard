@@ -74,7 +74,13 @@ func TestUpgradeFromOldVersion(t *testing.T) {
 	for _, name := range []string{blog, shop, solo} {
 		failures := watch(hosts[shop], shop)
 		u.mustDeploy(dirs[name])
-		if failed, total := failures(); len(failed) > 0 {
+		// The pods of the old version stop at once, while Traefik still sends them requests for
+		// a second or two. Only the next deploys of shop lose nothing: see TestDeployLosesNoRequest.
+		allowed := 0
+		if name == shop {
+			allowed = 5
+		}
+		if failed, total := failures(); len(failed) > allowed {
 			t.Errorf("%s: %d of %d requests to %s failed during the deploy:\n%s", name, len(failed), total, shop, strings.Join(failed, "\n"))
 		}
 		online[name] = true

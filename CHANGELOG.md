@@ -4,10 +4,14 @@ The release workflow publishes the section of the version as its release notes.
 
 ## v0.1.1
 
-Deploy your apps once to get the redirect to HTTPS. From v0.1.0, their pods do not restart for it.
+Deploy each app once to get the redirect to HTTPS, and deploys that lose no request. Its pods restart once for it, a few at a time.
+
+This first deploy can still lose requests for about a second, as every deploy did until now: the pods that it stops come from the old version. For a busy app, choose a quiet moment.
 
 ### Fixed
 
+- A deploy no longer loses requests while it replaces the pods. Kubernetes stopped the old pod while Traefik still sent it requests, for about a second. The old pod now goes on answering for 10 seconds, then has 30 seconds to stop as before. This needs Kubernetes 1.30 or later: on an older cluster, `deploy` shows a warning and works as before. A deploy that changes `app.port` still takes the domains of the app offline until the new pods are ready
+- `logs`, `monitor` and `collect` leave out the pods that are stopping
 - `http://` addresses redirect to `https://` on k3s. They answered "404 page not found". The deploy needs the right to manage `middlewares` of `traefik.io`: without it, it shows a warning and HTTP stays as it was
 - Deploying again no longer removes the class of the ingress, which could make controllers such as nginx stop serving the domains
 - `metrics` and `collect` show the memory in MB, and the CPU in percent of one core. They showed bytes and millicores under these names, in the JSON and CSV formats too

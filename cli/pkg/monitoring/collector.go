@@ -127,7 +127,7 @@ func (c *Collector) collectPodMetrics(app App) error {
 	}
 
 	// Get pod metrics from metrics-server
-	podMetrics, err := client.GetPodMetrics(name)
+	podMetrics, err := client.GetPodMetrics(name, pods)
 	if err != nil {
 		return fmt.Errorf("failed to get pod metrics: %w", err)
 	}

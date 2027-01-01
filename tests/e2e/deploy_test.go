@@ -209,9 +209,15 @@ func TestRollbackRestoresEverything(t *testing.T) {
 	running := func() string {
 		t.Helper()
 		out, err := kubectl("-n", name, "get", "pods", "-l", "app="+name, "--field-selector=status.phase=Running", "-o",
-			`jsonpath={range .items[?(@.status.containerStatuses[0].ready==true)]}{.status.containerStatuses[0].imageID} {.spec.containers[0].env[?(@.name=="COLOR")].value} {.spec.containers[0].resources.limits.memory}{end}`)
+			`jsonpath={range .items[?(@.status.containerStatuses[0].ready==true)]}{.metadata.deletionTimestamp}|{.status.containerStatuses[0].imageID} {.spec.containers[0].env[?(@.name=="COLOR")].value} {.spec.containers[0].resources.limits.memory}{"\n"}{end}`)
 		check(t, err)
-		return out
+		var pods []string
+		for _, line := range strings.Split(out, "\n") {
+			if stopping, pod, _ := strings.Cut(line, "|"); stopping == "" && pod != "" {
+				pods = append(pods, pod)
+			}
+		}
+		return strings.Join(pods, "\n")
 	}
 	config := func(color, host string) string {
 		return strings.Replace(whoami(name, image, 80, "domains: ["+host+"]\n"), "env:\n", "env:\n  COLOR: "+color+"\n", 1)
@@ -248,12 +254,9 @@ func TestRollbackRestoresEverything(t *testing.T) {
 	if strings.Contains(out, "digest of this image is not known") {
 		t.Errorf("the rollback does not know the exact image:\n%s", out)
 	}
-	check(t, eventually(15*time.Second, func() error { // the old pod may still be stopping
-		if got := running(); got != before {
-			return fmt.Errorf("after the rollback: %s, want %s", got, before)
-		}
-		return nil
-	}))
+	if got := running(); got != before {
+		t.Errorf("after the rollback: %s, want %s", got, before)
+	}
 	check(t, expectHosts(name, added+" "+oldHost))
 	check(t, expectServedBy(oldHost, name))
 }
