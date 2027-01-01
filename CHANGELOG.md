@@ -9,7 +9,8 @@ The release workflow publishes the section of the version as its release notes.
 ### Change in your scripts
 
 - `deploy` no longer shows the list of registries: it uses the credentials saved for the registry of the image. A script that typed a number has to use `--registry ghcr.io`, or `--registry none`. To use a registry that is not saved yet, run `shipyard registry add` first
-- An app that used no credentials gets them at its next deploy, if this machine has some for the registry of its image
+- An app that runs without credentials goes on without them, as long as its image stays in the same repository. A new app, or another repository, gets the ones of this machine
+- `KUBECONFIG` now wins when Shipyard runs inside a cluster, for example on a runner in Kubernetes. It used the cluster around it
 - A missing or invalid `paas.yaml` gives the exit code 2, and a cluster that does not answer gives 3. Everything gave 1, except `releases` and `db`, which gave 0 after an error
 
 ### New

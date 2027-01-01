@@ -28,6 +28,20 @@ func TestOpens(t *testing.T) {
 	}
 }
 
+func TestRepository(t *testing.T) {
+	for image, want := range map[string]string{
+		"nginx":                          "docker.io/nginx",
+		"docker.io/library/nginx:1":      "docker.io/nginx",
+		"index.docker.io/team/app@sha:0": "docker.io/team/app",
+		"localhost:5000/app":             "localhost:5000/app",
+		"ghcr.io/team/app:1@sha256:0":    "ghcr.io/team/app",
+	} {
+		if got := Repository(image); got != want {
+			t.Errorf("%s: %s, want %s", image, got, want)
+		}
+	}
+}
+
 func TestForImageTakesTheMostPrecise(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	manager, err := NewManager()

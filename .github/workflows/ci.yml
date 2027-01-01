@@ -216,9 +216,9 @@ jobs:
           cp app/config/prod.yaml paas.yaml
           shipyard releases | tee releases.txt
           [ "$(grep -c v1.10.3 releases.txt)" = 1 ]
-          ! grep v1.10.2 releases.txt
+          if grep v1.10.2 releases.txt; then echo "the preview is in the history"; exit 1; fi
           docker exec shipyard-e2e kubectl -n action get deployment action -o jsonpath='{..image}' | grep -x traefik/whoami:v1.10.3
-          ! ls "$RUNNER_TEMP"/kubeconfig.*
+          if ls "$RUNNER_TEMP"/kubeconfig.*; then echo "the kubeconfig is still there"; exit 1; fi
 
   installer:
     name: Installer (${{ matrix.os }})

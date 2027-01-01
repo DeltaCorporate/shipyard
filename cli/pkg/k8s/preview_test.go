@@ -10,6 +10,42 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
+// A variable that becomes a secret was in clear in the cluster: the preview must not print it.
+func TestPreviewHidesMovedVariables(t *testing.T) {
+	running := deployment("blog", "blog", true)
+	running.Spec.Template.Annotations = map[string]string{"shipyard.secrets-checksum": "0ldc4ec5"}
+	running.Spec.Template.Spec.Containers = []corev1.Container{{Name: "blog", Env: []corev1.EnvVar{
+		{Name: "TOKEN", Value: "moved-value"}, {Name: "MODE", Value: "old-mode"}}}}
+	c := deleteClient("blog", running)
+	c.preview = &preview{secretKeys: map[string]bool{}}
+	if err := c.applyYAML([]byte(`apiVersion: v1
+kind: Secret
+metadata: {name: blog-secrets, namespace: blog}
+data: {TOKEN: bW92ZWQtdmFsdWU=}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: blog, namespace: blog}
+spec:
+  template:
+    metadata: {annotations: {shipyard.secrets-checksum: n3wc4ec5}}
+    spec: {containers: [{name: blog, env: [{name: MODE, value: new-mode}]}]}
+`)); err != nil {
+		t.Fatal(err)
+	}
+	diff := c.preview.diff.String()
+	for _, want := range []string{"old-mode", "new-mode", "TOKEN", "secrets-checksum: (hidden, new value)"} {
+		if !strings.Contains(diff, want) {
+			t.Errorf("the preview does not say %q:\n%s", want, diff)
+		}
+	}
+	for _, unwanted := range []string{"moved-value", "0ldc4ec5", "n3wc4ec5"} {
+		if strings.Contains(diff, unwanted) {
+			t.Errorf("the preview shows %q:\n%s", unwanted, diff)
+		}
+	}
+}
+
 func TestPreview(t *testing.T) {
 	dir := t.TempDir()
 	appDir := filepath.Join(dir, "apps", "Blog")

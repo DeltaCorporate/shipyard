@@ -76,7 +76,16 @@ func (g *Generator) chosenRegistrySecrets(manager *registry.Manager) ([]string, 
 func (g *Generator) imageRegistrySecrets(manager *registry.Manager) ([]string, error) {
 	image := g.config.App.Image
 	saved, err := manager.ForImage(image)
-	var others, current []string
+	if g.publicImage != "" && registry.Repository(g.publicImage) == registry.Repository(image) {
+		// Credentials could only break it, for example with a token that expired
+		if saved != nil {
+			fmt.Printf("🔐 The app already pulls its image without credentials. To use those of %s: shipyard deploy --registry %s\n",
+				saved.RegistryURL, saved.RegistryURL)
+		}
+		return []string{}, nil
+	}
+	others := g.namespaceSecrets
+	var current []string
 	for _, name := range g.deployedSecrets {
 		account := g.deployedAccounts[name]
 		if account.Registry == "" {
@@ -86,11 +95,11 @@ func (g *Generator) imageRegistrySecrets(manager *registry.Manager) ([]string, e
 		}
 	}
 	if err != nil {
-		if len(current) == 0 {
-			return nil, err // the app could not pull its image
+		if len(current)+len(others) == 0 {
+			return nil, err // the image is probably private
 		}
-		fmt.Printf("⚠️  The app keeps its registry secrets: %v\n", err)
-		return g.deployedSecrets, nil
+		fmt.Printf("⚠️  %v\n", err)
+		return g.keepRegistrySecrets(manager)
 	}
 	if saved == nil {
 		if len(g.deployedSecrets) == 0 && registry.Host(image) != "docker.io" {
@@ -102,7 +111,7 @@ func (g *Generator) imageRegistrySecrets(manager *registry.Manager) ([]string, e
 
 	if len(current) > 0 {
 		for _, name := range current {
-			if account := g.deployedAccounts[name]; account.Registry == saved.RegistryURL && account.Username == saved.Username {
+			if account := g.deployedAccounts[name]; registry.Same(account.Registry, saved.RegistryURL) && account.Username == saved.Username {
 				return g.keepRegistrySecrets(manager)
 			}
 		}
@@ -110,9 +119,11 @@ func (g *Generator) imageRegistrySecrets(manager *registry.Manager) ([]string, e
 		question := fmt.Sprintf("🔐 The app uses the account %s of %s. This machine has %s of %s. Use it instead?",
 			account.Username, account.Registry, saved.Username, saved.RegistryURL)
 		if g.confirm == nil || !g.confirm(question) {
-			fmt.Printf("🔐 The app keeps the account %s of %s. To use %s: shipyard deploy --registry %s\n",
-				account.Username, account.Registry, saved.Username, saved.RegistryURL)
-			return g.deployedSecrets, nil
+			if !registry.Same(account.Registry, saved.RegistryURL) { // otherwise, the renewal says it
+				fmt.Printf("ℹ️  The app keeps the account %s of %s. To use %s: shipyard deploy --registry %s\n",
+					account.Username, account.Registry, saved.Username, saved.RegistryURL)
+			}
+			return g.keepRegistrySecrets(manager)
 		}
 	}
 
@@ -160,7 +171,7 @@ func (g *Generator) renewRegistrySecret(manager *registry.Manager, name string) 
 		return err
 	}
 	for _, candidate := range saved {
-		if candidate.RegistryURL != account.Registry {
+		if !registry.Same(candidate.RegistryURL, account.Registry) {
 			continue
 		}
 		if candidate.Username != account.Username {

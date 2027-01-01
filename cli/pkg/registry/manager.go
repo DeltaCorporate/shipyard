@@ -4,7 +4,9 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"database/sql"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -99,7 +101,10 @@ func (m *Manager) GetRegistry(registryURL string) (*Registry, error) {
 		&registry.UpdatedAt,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("registry not found: %w", err)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("no credentials for %s on this machine: run shipyard registry add %s first", registryURL, registryURL)
+		}
+		return nil, fmt.Errorf("failed to read the credentials of %s: %w", registryURL, err)
 	}
 
 	// Decrypt password
@@ -132,22 +137,40 @@ func (m *Manager) ForImage(image string) (*Registry, error) {
 // Opens tells whether the credentials of a registry are for an image. Those of "ghcr.io/team" only
 // open the images of this team.
 func Opens(registryURL, image string) bool {
+	return strings.HasPrefix(Repository(image)+"/", canonical(registryURL)+"/")
+}
+
+// Same tells whether two addresses are those of the same registry.
+func Same(a, b string) bool { return canonical(a) == canonical(b) }
+
+// canonical gives one address to Docker Hub, which has several.
+func canonical(registryURL string) string {
 	host, path, _ := strings.Cut(normalizeRegistryURL(registryURL), "/")
-	if host == "index.docker.io" || host == "registry-1.docker.io" {
+	if dockerHub[host] {
 		host = "docker.io"
 	}
-	if path == "v1" || path == "v2" { // https://index.docker.io/v1/ is the whole registry
-		path = ""
+	if path == "" || path == "v1" || path == "v2" { // https://index.docker.io/v1/ is the whole registry
+		return host
 	}
-	if host != Host(image) {
-		return false
+	return host + "/" + path
+}
+
+var dockerHub = map[string]bool{"docker.io": true, "index.docker.io": true, "registry-1.docker.io": true}
+
+// Repository returns an image with its registry, and without its tag or digest.
+func Repository(image string) string {
+	image, _, _ = strings.Cut(image, "@")
+	if tag := strings.LastIndex(image, ":"); tag > strings.LastIndex(image, "/") {
+		image = image[:tag]
 	}
-	repository, _, _ := strings.Cut(image, "@")
-	if tag := strings.LastIndex(repository, ":"); tag > strings.LastIndex(repository, "/") {
-		repository = repository[:tag]
+	host := Host(image)
+	if first, rest, found := strings.Cut(image, "/"); found && (first == host || dockerHub[first]) {
+		image = rest
 	}
-	repository = strings.TrimPrefix(repository, host+"/")
-	return path == "" || repository == path || strings.HasPrefix(repository, path+"/")
+	if host == "docker.io" {
+		image = strings.TrimPrefix(image, "library/")
+	}
+	return host + "/" + image
 }
 
 // ListRegistries lists all registries
@@ -316,7 +339,7 @@ func Host(image string) string {
 	switch {
 	case !found || !strings.ContainsAny(host, ".:") && host != "localhost":
 		return "docker.io"
-	case host == "index.docker.io" || host == "registry-1.docker.io":
+	case dockerHub[host]:
 		return "docker.io"
 	}
 	return host

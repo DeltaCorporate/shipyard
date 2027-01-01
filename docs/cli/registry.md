@@ -58,7 +58,7 @@ shipyard registry add --default docker.io myuser mypassword
 echo "$TOKEN" | shipyard registry add my-registry.com:5000 user --password-stdin
 
 # Add AWS ECR registry
-shipyard registry add 123456789.dkr.ecr.us-west-2.amazonaws.com user token --type aws
+shipyard registry add 123456789.dkr.ecr.us-west-2.amazonaws.com user token
 ```
 
 ## list

@@ -2,6 +2,15 @@
 # The deploy step of action.yml, which passes its inputs as variables.
 set -euo pipefail
 
+case "$(printf '%s' "${DRY_RUN:-false}" | tr '[:upper:]' '[:lower:]')" in
+  true) dry_run=true ;;
+  false) dry_run=false ;;
+  *)
+    echo "::error::dry-run is true or false, not \"$DRY_RUN\""
+    exit 2
+    ;;
+esac
+
 # The kubeconfig only exists during the deploy
 if [ -n "${KUBECONFIG_CONTENT:-}" ]; then
   KUBECONFIG="$(mktemp "${RUNNER_TEMP:-/tmp}/kubeconfig.XXXXXX")"
@@ -20,6 +29,7 @@ fi
 unset KUBECONFIG_CONTENT REGISTRY_PASSWORD
 
 arguments=(deploy --yes --file "${CONFIG_FILE:-paas.yaml}")
+[ -z "${REGISTRY:-}" ] || arguments+=(--registry "$REGISTRY")
 [ -z "${IMAGE:-}" ] || arguments+=(--image "$IMAGE")
-[ "${DRY_RUN:-false}" != true ] || arguments+=(--dry-run)
+[ "$dry_run" = false ] || arguments+=(--dry-run)
 shipyard "${arguments[@]}"

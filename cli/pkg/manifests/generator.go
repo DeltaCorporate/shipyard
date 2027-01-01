@@ -24,6 +24,8 @@ type Generator struct {
 	confirm          func(question string) bool
 	preview          bool // Write to outputDir only: no domain is saved
 	deployedAccounts map[string]k8s.RegistryAccount
+	publicImage      string   // it runs without any registry secret
+	namespaceSecrets []string // those of the pods that name none
 	rollback         bool
 	restored         *LiveState       // of the version of the rollback, nil when it is not known
 	restoredHosts    []string         // the domains that the rollback publishes, nil when they do not change
@@ -84,7 +86,13 @@ func (g *Generator) KeepRegistrySecrets(client *k8s.Client) error {
 		return err
 	}
 	g.deployedSecrets = secrets
-	g.deployedAccounts, err = client.RegistryAccounts(name, namespace, secrets)
+	if g.deployedAccounts, err = client.RegistryAccounts(name, namespace, secrets); err != nil || len(secrets) > 0 {
+		return err
+	}
+	if g.publicImage, err = client.PulledWithoutSecret(name, namespace); err != nil {
+		return err
+	}
+	g.namespaceSecrets, err = client.NamespacePullSecrets(namespace)
 	return err
 }
 

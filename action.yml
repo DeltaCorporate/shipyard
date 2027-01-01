@@ -21,7 +21,7 @@ inputs:
     description: '"true" only shows what would change'
     default: 'false'
   version:
-    description: Version of Shipyard, such as v0.1.2, "latest", or "installed" for the one of the machine. By default, the version of this action
+    description: Version of Shipyard, such as v0.1.2, "latest", or "installed" for the one of the machine. By default, the one of this action when you use a version of it, otherwise the latest
 runs:
   using: composite
   steps:
@@ -35,6 +35,9 @@ runs:
         releases=https://github.com/DeltaCorporate/shipyard/releases
         release='^v[0-9]+\.[0-9]+\.[0-9]+$'
         if [[ -z "$VERSION" && "$ACTION_REF" =~ $release ]]; then VERSION="$ACTION_REF"; fi
+        if [[ -z "$VERSION" ]]; then
+          echo "::warning::This action is not used by version, so it installs the latest Shipyard. To choose one, set version"
+        fi
         if [[ "${VERSION:-latest}" == latest ]]; then
           url="$releases/latest/download"
         elif [[ "$VERSION" =~ $release ]]; then

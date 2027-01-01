@@ -110,19 +110,19 @@ func NewClient() (*Client, error) {
 	// Create clientset
 	clientset, err := kubernetes.NewForConfig(config)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create clientset: %w", err)
+		return nil, &ConnectionError{fmt.Errorf("failed to create clientset: %w", err)}
 	}
 
 	// Create dynamic client
 	dynamicClient, err := dynamic.NewForConfig(config)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create dynamic client: %w", err)
+		return nil, &ConnectionError{fmt.Errorf("failed to create dynamic client: %w", err)}
 	}
 
 	// Create metrics client
 	metricsClient, err := metricsclientset.NewForConfig(config)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create metrics client: %w", err)
+		return nil, &ConnectionError{fmt.Errorf("failed to create metrics client: %w", err)}
 	}
 
 	// Use default namespace or from context
@@ -428,14 +428,12 @@ func keepReplicas(obj, existing, autoscaler *unstructured.Unstructured) error {
 
 // loadKubeConfig loads the Kubernetes configuration
 func loadKubeConfig() (*rest.Config, error) {
-	// Try in-cluster config first
-	if config, err := rest.InClusterConfig(); err == nil {
-		return config, nil
-	}
-
-	// Try kubeconfig file
+	// KUBECONFIG is a choice: it wins over the cluster where a pipeline runs
 	kubeconfig := os.Getenv("KUBECONFIG")
 	if kubeconfig == "" {
+		if config, err := rest.InClusterConfig(); err == nil {
+			return config, nil
+		}
 		homeDir, err := os.UserHomeDir()
 		if err != nil {
 			return nil, fmt.Errorf("failed to get home directory: %w", err)
@@ -542,6 +540,45 @@ func (c *Client) GetImagePullSecrets(name, namespace string) ([]string, error) {
 	}
 	var names []string
 	for _, secret := range deployment.Spec.Template.Spec.ImagePullSecrets {
+		names = append(names, secret.Name)
+	}
+	return names, nil
+}
+
+// PulledWithoutSecret returns the image of an app that runs without any registry secret, or "".
+func (c *Client) PulledWithoutSecret(name, namespace string) (string, error) {
+	deployment, err := c.clientset.AppsV1().Deployments(namespace).Get(context.TODO(), name, metav1.GetOptions{})
+	if k8serrors.IsNotFound(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("failed to get deployment %s: %w", name, err)
+	}
+	status := deployment.Status
+	if len(deployment.Spec.Template.Spec.ImagePullSecrets) > 0 || status.ObservedGeneration != deployment.Generation ||
+		status.AvailableReplicas == 0 || status.UpdatedReplicas != status.Replicas || status.UnavailableReplicas > 0 {
+		return "", nil
+	}
+	for _, container := range deployment.Spec.Template.Spec.Containers {
+		if container.Name == name {
+			return container.Image, nil
+		}
+	}
+	return "", nil
+}
+
+// NamespacePullSecrets returns the registry secrets that the pods of a namespace get when they
+// name none: naming one takes these away.
+func (c *Client) NamespacePullSecrets(namespace string) ([]string, error) {
+	account, err := c.clientset.CoreV1().ServiceAccounts(namespace).Get(context.TODO(), "default", metav1.GetOptions{})
+	if k8serrors.IsNotFound(err) || k8serrors.IsForbidden(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get the service account of namespace %s: %w", namespace, err)
+	}
+	var names []string
+	for _, secret := range account.ImagePullSecrets {
 		names = append(names, secret.Name)
 	}
 	return names, nil

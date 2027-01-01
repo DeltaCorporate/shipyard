@@ -27,6 +27,8 @@ shipyard deploy [flags]
 
 Shipyard reads the registry in the name of the image, and uses the credentials that you saved for it with [`shipyard registry add`](/cli/registry). Credentials for `ghcr.io/team` only open the images of this team, and win over those of `ghcr.io`.
 
+An app that already runs without credentials keeps pulling the same image without any, even if this machine has some: use `--registry` to change that.
+
 There is one question: when the app already pulls its image with another account than the one of this machine. Without a terminal, the app keeps its account. `--yes` takes the one of this machine.
 
 ## Dry Run
@@ -40,14 +42,14 @@ Deployment web-app
 +        image: myapp:v2
 ```
 
-The values of `secrets` are hidden. Those of `env` are not. The redirect to HTTPS, and the cleanup of what older versions of Shipyard left, are not in the result. It needs the same rights on the cluster as a deploy.
+The values of `secrets` are hidden. Those of `env` are not. The result leaves out the redirect to HTTPS, the cleanup of what older versions of Shipyard left, and the registry secrets that a deploy copies from the `default` namespace or removes because nothing uses them. It needs the same rights on the cluster as a deploy.
 
 ## Exit Codes
 
 - `0`: the new version runs
 - `1`: the deploy failed, for example because the new version does not start
 - `2`: the configuration is not valid
-- `3`: the cluster does not answer, or refuses the account
+- `3`: the cluster does not answer, or does not recognize the account
 
 ## CI/CD mode
 
@@ -328,7 +330,9 @@ Use a token that lasts, with the right to read packages only. The cluster keeps 
 | `kubeconfig` | Content of the kubeconfig. Without it, the job must already have access to the cluster |
 | `registry`, `registry-username`, `registry-password` | Account that pulls a private image |
 | `dry-run` | `true` only shows what would change |
-| `version` | Version of Shipyard. By default, the one of the action |
+| `version` | Version of Shipyard. By default, the one of the action, or the latest when you use the action by commit or branch |
+
+On a runner of your own, the registry account stays saved in `~/.shipyard` after the job, even with `dry-run`.
 
 The history is on the machine that deploys, and GitHub deletes its machines after each job: `shipyard releases` and `shipyard rollback` do not find these versions elsewhere. To go back, run the workflow of an older commit again.
 

@@ -354,6 +354,10 @@ func TestRegistryCredentials(t *testing.T) {
 	expectOnly("second-token")
 	registerAs("second", "second-token")
 
+	// The pipeline of an app that pulls without credentials must not add some
+	if _, err := u.shipyard(u.home, time.Minute, "registry", "add", "docker.io", "nobody", "expired"); err != nil {
+		t.Fatal(err)
+	}
 	// A public image needs no secret, and a rollback brings back that of the private one
 	u.app(name, whoami(name, imageV1, 80, ""))
 	if _, err := u.shipyard(dir, 2*time.Minute, "deploy", "--registry", "none"); err != nil {
@@ -362,7 +366,13 @@ func TestRegistryCredentials(t *testing.T) {
 	if got := secrets(); got != "" {
 		t.Errorf("registry secrets of a public image: %s", got)
 	}
-	if _, err := u.shipyard(dir, 2*time.Minute, "rollback", "--previous"); err != nil {
+	if _, err := u.shipyard(dir, 2*time.Minute, "deploy", "--yes", "--image", imageV2); err != nil {
+		t.Fatal(err)
+	}
+	if got := secrets(); got != "" {
+		t.Errorf("registry secrets of the next public image: %s", got)
+	}
+	if _, err := u.shipyard(dir, 2*time.Minute, "rollback", "latest"); err != nil {
 		t.Fatal(err)
 	}
 	expectOnly("second-token")
