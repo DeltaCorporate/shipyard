@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"log"
+	"os"
 
 	"github.com/shipyard/cli/pkg/manifests"
 	"github.com/spf13/cobra"
@@ -12,7 +13,7 @@ var validateCmd = &cobra.Command{
 	Use:   "validate [file]",
 	Short: "Check paas.yaml without deploying",
 	Long: `Check paas.yaml, or another file, without contacting the cluster.
-Exits with code 1 and lists every problem when the file is not valid.`,
+Exits with code 2 and lists every problem when the file is not valid.`,
 	Args: cobra.MaximumNArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
 		file := "paas.yaml"
@@ -20,7 +21,8 @@ Exits with code 1 and lists every problem when the file is not valid.`,
 			file = args[0]
 		}
 		if _, err := loadValidConfig(file); err != nil {
-			log.Fatal(err)
+			log.Print(err)
+			os.Exit(ExitCode(err))
 		}
 		fmt.Printf("✅ %s is valid\n", file)
 	},
@@ -30,7 +32,7 @@ Exits with code 1 and lists every problem when the file is not valid.`,
 func loadValidConfig(file string) (*manifests.Config, error) {
 	config, warnings, err := manifests.LoadValidConfig(file)
 	if err != nil {
-		return nil, err
+		return nil, configError{err}
 	}
 	for _, warning := range warnings {
 		fmt.Printf("⚠️  %s\n", warning)

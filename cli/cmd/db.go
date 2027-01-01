@@ -21,7 +21,7 @@ var dbStatusCmd = &cobra.Command{
 	Long:  `Display information about the SQLite database including size, tables, and record counts.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		if err := runDBStatus(); err != nil {
-			fmt.Printf("Error: %v\n", err)
+			fail("Database command failed", err)
 		}
 	},
 }
@@ -32,7 +32,7 @@ var dbCleanupCmd = &cobra.Command{
 	Long:  `Remove old deployment records while keeping the most recent ones for each app.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		if err := runDBCleanup(); err != nil {
-			fmt.Printf("Error: %v\n", err)
+			fail("Database command failed", err)
 		}
 	},
 }

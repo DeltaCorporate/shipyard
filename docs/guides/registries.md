@@ -42,13 +42,17 @@ shipyard registry add ghcr.io your-username ghp_your_token
 ### GitHub Actions
 
 ```yaml
-- name: Configure registry
-  run: |
-    shipyard registry add ghcr.io ${{ github.actor }} ${{ secrets.GITHUB_TOKEN }}
-
-- name: Deploy
-  run: shipyard deploy
+- uses: DeltaCorporate/shipyard@v0.1.2
+  with:
+    image: ghcr.io/${{ github.repository }}:${{ github.sha }}
+    kubeconfig: ${{ secrets.KUBECONFIG }}
+    # Only for a private image
+    registry: ghcr.io
+    registry-username: ${{ secrets.REGISTRY_USERNAME }}
+    registry-password: ${{ secrets.REGISTRY_TOKEN }}
 ```
+
+Use a token that lasts, with the right to read packages only. The cluster keeps it, because it pulls the image again when a pod moves to another server: `GITHUB_TOKEN` stops working at the end of the job.
 
 ### Example Configuration
 
@@ -144,7 +148,7 @@ shipyard registry add registry.gitlab.com your-username your-pat-token
 ```yaml
 deploy:
   script:
-    - shipyard registry add $CI_REGISTRY $CI_REGISTRY_USER $CI_REGISTRY_PASSWORD
+    - echo "$DEPLOY_TOKEN" | shipyard registry add $CI_REGISTRY $DEPLOY_USER --password-stdin
     - shipyard deploy
 ```
 
@@ -329,12 +333,18 @@ Store credentials as CI/CD secrets, not in code:
 
 ```yaml
 # GitHub Actions
-- name: Configure registry
-  run: shipyard registry add ghcr.io ${{ github.actor }} ${{ secrets.GITHUB_TOKEN }}
+- uses: DeltaCorporate/shipyard@v0.1.2
+  with:
+    image: ghcr.io/${{ github.repository }}:${{ github.sha }}
+    kubeconfig: ${{ secrets.KUBECONFIG }}
+    # Only for a private image
+    registry: ghcr.io
+    registry-username: ${{ secrets.REGISTRY_USERNAME }}
+    registry-password: ${{ secrets.REGISTRY_TOKEN }}
 
 # GitLab CI  
 script:
-  - shipyard registry add $CI_REGISTRY $CI_REGISTRY_USER $CI_REGISTRY_PASSWORD
+  - echo "$DEPLOY_TOKEN" | shipyard registry add $CI_REGISTRY $DEPLOY_USER --password-stdin
 ```
 
 ## Troubleshooting

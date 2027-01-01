@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"fmt"
-	"log"
 	"strconv"
 	"strings"
 
@@ -18,7 +17,7 @@ var domainCmd = &cobra.Command{
 	Run: func(cmd *cobra.Command, args []string) {
 		// Interactive mode when no subcommand is provided
 		if err := runDomainInteractive(); err != nil {
-			log.Fatalf("Domain operation failed: %v", err)
+			fail("Domain operation failed", err)
 		}
 	},
 }
@@ -32,7 +31,7 @@ This will update the paas.yaml file and regenerate the ingress.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		domain := args[0]
 		if err := runDomainAdd(domain); err != nil {
-			log.Fatalf("Failed to add domain: %v", err)
+			fail("Failed to add domain", err)
 		}
 	},
 }
@@ -43,7 +42,7 @@ var domainListCmd = &cobra.Command{
 	Long:  `Show all domains configured for the current application.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		if err := runDomainList(); err != nil {
-			log.Fatalf("Failed to list domains: %v", err)
+			fail("Failed to list domains", err)
 		}
 	},
 }
@@ -57,7 +56,7 @@ This will update the paas.yaml file and regenerate the ingress.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		domain := args[0]
 		if err := runDomainRemove(domain); err != nil {
-			log.Fatalf("Failed to remove domain: %v", err)
+			fail("Failed to remove domain", err)
 		}
 	},
 }
@@ -70,7 +69,7 @@ func init() {
 
 func runDomainAdd(hostname string) error {
 	// Load current config to get app name
-	config, err := manifests.LoadConfig("paas.yaml")
+	config, err := loadConfig("paas.yaml")
 	if err != nil {
 		return fmt.Errorf("failed to load paas.yaml: %w", err)
 	}
@@ -101,7 +100,7 @@ func runDomainAdd(hostname string) error {
 
 func runDomainList() error {
 	// Load current config to get app name
-	config, err := manifests.LoadConfig("paas.yaml")
+	config, err := loadConfig("paas.yaml")
 	if err != nil {
 		return fmt.Errorf("failed to load paas.yaml: %w", err)
 	}
@@ -150,7 +149,7 @@ func runDomainList() error {
 
 func runDomainRemove(hostname string) error {
 	// Load current config to get app name
-	config, err := manifests.LoadConfig("paas.yaml")
+	config, err := loadConfig("paas.yaml")
 	if err != nil {
 		return fmt.Errorf("failed to load paas.yaml: %w", err)
 	}
@@ -182,7 +181,7 @@ func runDomainRemove(hostname string) error {
 // runDomainInteractive provides an interactive menu for domain management
 func runDomainInteractive() error {
 	// Load current config to get app name
-	config, err := manifests.LoadConfig("paas.yaml")
+	config, err := loadConfig("paas.yaml")
 	if err != nil {
 		return fmt.Errorf("failed to load paas.yaml: %w", err)
 	}
@@ -276,7 +275,7 @@ func interactiveAddDomain() error {
 // interactiveRemoveDomain prompts user to remove a domain
 func interactiveRemoveDomain() error {
 	// Load current config to get app name
-	config, err := manifests.LoadConfig("paas.yaml")
+	config, err := loadConfig("paas.yaml")
 	if err != nil {
 		return fmt.Errorf("failed to load paas.yaml: %w", err)
 	}

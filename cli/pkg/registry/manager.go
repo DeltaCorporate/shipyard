@@ -4,11 +4,11 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"database/sql"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
 	"time"
 
@@ -101,7 +101,10 @@ func (m *Manager) GetRegistry(registryURL string) (*Registry, error) {
 		&registry.UpdatedAt,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("registry not found: %w", err)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("no credentials for %s on this machine: run shipyard registry add %s first", registryURL, registryURL)
+		}
+		return nil, fmt.Errorf("failed to read the credentials of %s: %w", registryURL, err)
 	}
 
 	// Decrypt password
@@ -113,52 +116,61 @@ func (m *Manager) GetRegistry(registryURL string) (*Registry, error) {
 	return &registry, nil
 }
 
-// GetRegistryForImage determines which registry to use for an image
-func (m *Manager) GetRegistryForImage(image string) (*Registry, error) {
-	// Extract registry from image
-	registryURL := extractRegistryFromImage(image)
-
-	// Try to find specific registry
-	registry, err := m.GetRegistry(registryURL)
-	if err == nil {
-		return registry, nil
+// ForImage returns the saved credentials that open an image, or nil.
+func (m *Manager) ForImage(image string) (*Registry, error) {
+	saved, err := m.ListRegistries()
+	if err != nil {
+		return nil, err
 	}
-
-	// If not found, try default registry
-	return m.GetDefaultRegistry()
+	best := ""
+	for _, candidate := range saved {
+		if len(candidate.RegistryURL) > len(best) && Opens(candidate.RegistryURL, image) {
+			best = candidate.RegistryURL
+		}
+	}
+	if best == "" {
+		return nil, nil
+	}
+	return m.GetRegistry(best)
 }
 
-// GetDefaultRegistry gets the default registry
-func (m *Manager) GetDefaultRegistry() (*Registry, error) {
-	query := `
-		SELECT id, registry_url, username, password, is_default, created_at, updated_at
-		FROM registry_credentials
-		WHERE is_default = 1
-		LIMIT 1`
+// Opens tells whether the credentials of a registry are for an image. Those of "ghcr.io/team" only
+// open the images of this team.
+func Opens(registryURL, image string) bool {
+	return strings.HasPrefix(Repository(image)+"/", canonical(registryURL)+"/")
+}
 
-	var registry Registry
-	var encryptedPassword string
+// Same tells whether two addresses are those of the same registry.
+func Same(a, b string) bool { return canonical(a) == canonical(b) }
 
-	err := m.db.GetConnection().QueryRow(query).Scan(
-		&registry.ID,
-		&registry.RegistryURL,
-		&registry.Username,
-		&encryptedPassword,
-		&registry.IsDefault,
-		&registry.CreatedAt,
-		&registry.UpdatedAt,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("no default registry found: %w", err)
+// canonical gives one address to Docker Hub, which has several.
+func canonical(registryURL string) string {
+	host, path, _ := strings.Cut(normalizeRegistryURL(registryURL), "/")
+	if dockerHub[host] {
+		host = "docker.io"
 	}
-
-	// Decrypt password
-	registry.Password, err = m.decrypt(encryptedPassword)
-	if err != nil {
-		return nil, fmt.Errorf("cannot read the saved password of %s (%w): run shipyard registry remove %s, then add it again", registry.RegistryURL, err, registry.RegistryURL)
+	if path == "" || path == "v1" || path == "v2" { // https://index.docker.io/v1/ is the whole registry
+		return host
 	}
+	return host + "/" + path
+}
 
-	return &registry, nil
+var dockerHub = map[string]bool{"docker.io": true, "index.docker.io": true, "registry-1.docker.io": true}
+
+// Repository returns an image with its registry, and without its tag or digest.
+func Repository(image string) string {
+	image, _, _ = strings.Cut(image, "@")
+	if tag := strings.LastIndex(image, ":"); tag > strings.LastIndex(image, "/") {
+		image = image[:tag]
+	}
+	host := Host(image)
+	if first, rest, found := strings.Cut(image, "/"); found && (first == host || dockerHub[first]) {
+		image = rest
+	}
+	if host == "docker.io" {
+		image = strings.TrimPrefix(image, "library/")
+	}
+	return host + "/" + image
 }
 
 // ListRegistries lists all registries
@@ -321,22 +333,16 @@ func normalizeRegistryURL(registryURL string) string {
 	return strings.TrimSuffix(registryURL, "/")
 }
 
-// extractRegistryFromImage extracts registry URL from image name
-func extractRegistryFromImage(image string) string {
-	parts := strings.Split(image, "/")
-
-	// If no slash, it's Docker Hub
-	if len(parts) == 1 {
+// Host returns the registry that an image comes from, "docker.io" when it does not name one.
+func Host(image string) string {
+	host, _, found := strings.Cut(image, "/")
+	switch {
+	case !found || !strings.ContainsAny(host, ".:") && host != "localhost":
+		return "docker.io"
+	case dockerHub[host]:
 		return "docker.io"
 	}
-
-	// If first part contains dot, it's likely a registry URL
-	if strings.Contains(parts[0], ".") || strings.Contains(parts[0], ":") {
-		return parts[0]
-	}
-
-	// Default to Docker Hub
-	return "docker.io"
+	return host
 }
 
 // CreateDockerConfigSecret creates Docker config for imagePullSecrets
@@ -355,163 +361,4 @@ func (m *Manager) CreateDockerConfigSecret(registry *Registry) (map[string]inter
 	}
 
 	return config, nil
-}
-
-// ErrNoAnswer means that the user made no choice, or that nobody could answer.
-var ErrNoAnswer = errors.New("no registry selected")
-
-// SelectRegistriesInteractive allows user to interactively select registries for imagePullSecrets.
-// It returns ErrNoAnswer for an empty answer.
-func (m *Manager) SelectRegistriesInteractive(imageName string) ([]*Registry, error) {
-	// List available registries
-	registries, err := m.ListRegistriesForSelection()
-	if err != nil {
-		return nil, fmt.Errorf("failed to list registries: %w", err)
-	}
-
-	fmt.Printf("🐳 Select registry secrets for image: %s\n\n", imageName)
-
-	if len(registries) > 0 {
-		fmt.Println("Available registries:")
-		for i, registry := range registries {
-			defaultMarker := ""
-			if registry.IsDefault {
-				defaultMarker = " (default)"
-			}
-			fmt.Printf("  %d. %s (%s)%s\n", i+1, registry.RegistryURL, registry.Username, defaultMarker)
-		}
-		fmt.Printf("  %d. Custom registry (enter manually)\n", len(registries)+1)
-	} else {
-		fmt.Println("No registries configured.")
-		fmt.Println("  1. Custom registry (enter manually)")
-	}
-
-	fmt.Println("  0. None (skip registry secrets)")
-	fmt.Println("  Enter: keep the current ones")
-	fmt.Println()
-
-	fmt.Print("\nSelect registries (comma-separated, e.g., 1,2): ")
-
-	// Read user input
-	var input string
-	fmt.Scanln(&input)
-
-	if strings.TrimSpace(input) == "" {
-		return nil, ErrNoAnswer
-	}
-	if input == "0" {
-		fmt.Println("✅ No registry secrets will be used")
-		return []*Registry{}, nil
-	}
-
-	// Parse selections
-	selected := []*Registry{}
-	selections := strings.Split(strings.TrimSpace(input), ",")
-
-	for _, selection := range selections {
-		selection = strings.TrimSpace(selection)
-		if selection == "" || selection == "0" {
-			continue
-		}
-
-		index, err := strconv.Atoi(selection)
-		if err != nil || index < 1 || index > len(registries)+1 {
-			fmt.Printf("⚠️  Invalid selection: %s (must be 1-%d)\n", selection, len(registries)+1)
-			continue
-		}
-
-		// Check if it's the custom registry option
-		if index == len(registries)+1 {
-			customRegistry, err := m.promptForCustomRegistry()
-			if err != nil {
-				fmt.Printf("⚠️  Failed to create custom registry: %v\n", err)
-				continue
-			}
-			if customRegistry != nil {
-				selected = append(selected, customRegistry)
-				fmt.Printf("✅ Added custom registry: %s\n", customRegistry.RegistryURL)
-			}
-		} else {
-			// Existing registry
-			registry := registries[index-1]
-
-			// Decrypt password for the selected registry
-			decryptedRegistry, err := m.GetRegistry(registry.RegistryURL)
-			if err != nil {
-				return nil, err // the app could not pull its image
-			}
-
-			selected = append(selected, decryptedRegistry)
-			fmt.Printf("✅ Selected: %s\n", registry.RegistryURL)
-		}
-	}
-
-	if len(selected) == 0 {
-		fmt.Println("✅ No registry secrets will be used")
-	}
-
-	return selected, nil
-}
-
-// ListRegistriesForSelection lists all registries for user selection (without decrypted passwords)
-func (m *Manager) ListRegistriesForSelection() ([]Registry, error) {
-	return m.ListRegistries()
-}
-
-// promptForCustomRegistry prompts user to enter custom registry credentials
-func (m *Manager) promptForCustomRegistry() (*Registry, error) {
-	fmt.Println("\n📝 Enter custom registry details:")
-
-	var registryURL, username, password string
-
-	fmt.Print("Registry URL (e.g., ghcr.io, docker.io, myregistry.com): ")
-	fmt.Scanln(&registryURL)
-
-	if strings.TrimSpace(registryURL) == "" {
-		fmt.Println("❌ Registry URL cannot be empty")
-		return nil, nil
-	}
-
-	fmt.Print("Username: ")
-	fmt.Scanln(&username)
-
-	if strings.TrimSpace(username) == "" {
-		fmt.Println("❌ Username cannot be empty")
-		return nil, nil
-	}
-
-	fmt.Print("Password/Token: ")
-	fmt.Scanln(&password)
-
-	if strings.TrimSpace(password) == "" {
-		fmt.Println("❌ Password/Token cannot be empty")
-		return nil, nil
-	}
-
-	// Normalize registry URL
-	registryURL = normalizeRegistryURL(registryURL)
-
-	// Create temporary registry (not saved to DB)
-	registry := &Registry{
-		RegistryURL: registryURL,
-		Username:    username,
-		Password:    password,
-		IsDefault:   false,
-	}
-
-	fmt.Printf("✅ Custom registry created: %s (username: %s)\n", registryURL, username)
-
-	return registry, nil
-}
-
-// SelectRegistriesAuto automatically selects the best matching registry for an image
-func (m *Manager) SelectRegistriesAuto(imageName string) ([]*Registry, error) {
-	// Get registry for the app image (existing logic)
-	imageRegistry, err := m.GetRegistryForImage(imageName)
-	if err != nil {
-		// No registry needed, return empty list
-		return []*Registry{}, nil
-	}
-
-	return []*Registry{imageRegistry}, nil
 }

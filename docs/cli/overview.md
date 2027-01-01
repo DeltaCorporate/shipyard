@@ -92,8 +92,8 @@ All commands expect a `paas.yaml` file in the current directory. See [Configurat
 
 - `0` - Success
 - `1` - General error
-- `2` - Configuration error
-- `3` - Kubernetes connection error
+- `2` - `paas.yaml` is missing or not valid
+- `3` - The cluster does not answer, or does not recognize the account
 
 ## Examples
 

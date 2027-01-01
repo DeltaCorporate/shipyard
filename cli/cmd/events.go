@@ -3,7 +3,6 @@ package cmd
 import (
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"text/tabwriter"
 	"time"
@@ -36,7 +35,7 @@ Examples:
 		eventType, _ := cmd.Flags().GetString("type")
 		format, _ := cmd.Flags().GetString("format")
 		if err := runEvents(firstArg(args), follow, since, eventType, format); err != nil {
-			log.Fatalf("Events command failed: %v", err)
+			fail("Events command failed", err)
 		}
 	},
 }

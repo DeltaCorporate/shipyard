@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"fmt"
-	"log"
 	"os"
 
 	"github.com/shipyard/cli/pkg/database"
@@ -21,7 +20,7 @@ Without a name, the app of the paas.yaml in the current directory is used.`,
 	Args: cobra.MaximumNArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
 		if err := runLogs(args); err != nil {
-			log.Fatalf("Failed to show logs: %v", err)
+			fail("Failed to show logs", err)
 		}
 	},
 }
@@ -41,7 +40,7 @@ func runLogs(args []string) error {
 		return client.GetLogs(name, logsOptions, os.Stdout)
 	}
 
-	config, err := manifests.LoadConfig("paas.yaml")
+	config, err := loadConfig("paas.yaml")
 	if err != nil {
 		return err
 	}

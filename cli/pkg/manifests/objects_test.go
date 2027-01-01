@@ -157,7 +157,12 @@ func TestSecretsNeverTouchTheDisk(t *testing.T) {
 	if err := g.GenerateAppManifests(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.generateSingleRegistrySecret(saved, 0); err != nil {
+	manager, err := registry.NewManager()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close()
+	if err := g.useRegistry(manager, g.registrySecretName(0), saved); err != nil {
 		t.Fatal(err)
 	}
 

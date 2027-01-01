@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"fmt"
-	"log"
 	"time"
 
 	"github.com/shipyard/cli/pkg/database"
@@ -39,7 +38,7 @@ Examples:
 		format, _ := cmd.Flags().GetString("format")
 
 		if err := runMetrics(appName, period, format); err != nil {
-			log.Fatalf("Metrics command failed: %v", err)
+			fail("Metrics command failed", err)
 		}
 	},
 }

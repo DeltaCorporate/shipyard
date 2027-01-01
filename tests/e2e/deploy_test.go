@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -340,29 +341,119 @@ func TestRegistryCredentials(t *testing.T) {
 	registerAs("first", "first-token")
 	image := server + "/private:latest"
 	dir := u.app(name, whoami(name, image, 80, ""))
-	u.input = "1\n"
-	u.mustDeploy(dir)
+	u.mustDeploy(dir) // the image names the registry
 	expectOnly("first-token")
 
 	registerAs("second", "second-token")
-	u.input = "1\n"                                                              // another account is never taken without asking
+	u.mustDeploy(dir)
+	expectOnly("first-token")                                                    // another account is never taken without an answer
 	u.app(name, strings.Replace(whoami(name, image, 80, ""), "32Mi", "40Mi", 1)) // new pods, which pull again
-	u.mustDeploy(dir)
-	expectOnly("second-token") // another account was chosen
-	registerAs("second", "second-token")
-
-	// A public image needs no secret, and a rollback brings back that of the private one
-	u.input = "0\n"
-	u.app(name, whoami(name, imageV1, 80, ""))
-	u.mustDeploy(dir)
-	if got := secrets(); got != "" {
-		t.Errorf("registry secrets of a public image: %s", got)
-	}
-	u.input = ""
-	if _, err := u.shipyard(dir, 2*time.Minute, "rollback", "--previous"); err != nil {
+	if _, err := u.shipyard(dir, 2*time.Minute, "deploy", "--yes"); err != nil {
 		t.Fatal(err)
 	}
 	expectOnly("second-token")
+	registerAs("second", "second-token")
+
+	// The pipeline of an app that pulls without credentials must not add some
+	if _, err := u.shipyard(u.home, time.Minute, "registry", "add", "docker.io", "nobody", "expired"); err != nil {
+		t.Fatal(err)
+	}
+	// A public image needs no secret, and a rollback brings back that of the private one
+	u.app(name, whoami(name, imageV1, 80, ""))
+	if _, err := u.shipyard(dir, 2*time.Minute, "deploy", "--registry", "none"); err != nil {
+		t.Fatal(err)
+	}
+	if got := secrets(); got != "" {
+		t.Errorf("registry secrets of a public image: %s", got)
+	}
+	if _, err := u.shipyard(dir, 2*time.Minute, "deploy", "--yes", "--image", imageV2); err != nil {
+		t.Fatal(err)
+	}
+	if got := secrets(); got != "" {
+		t.Errorf("registry secrets of the next public image: %s", got)
+	}
+	if _, err := u.shipyard(dir, 2*time.Minute, "rollback", "latest"); err != nil {
+		t.Fatal(err)
+	}
+	expectOnly("second-token")
+}
+
+// A dry run tells what the next deploy does, and changes nothing.
+func TestDryRun(t *testing.T) {
+	t.Parallel()
+	u := newUser(t)
+	name := unique("e2e-dry-run")
+	cleanNamespaces(t, name)
+	host := name + ".test"
+	dryRun := func(dir string, want ...string) {
+		t.Helper()
+		out, err := u.shipyard(dir, time.Minute, "deploy", "--dry-run")
+		check(t, err)
+		for _, text := range want {
+			if !strings.Contains(out, text) {
+				t.Errorf("the dry run does not say %q:\n%s", text, out)
+			}
+		}
+		if strings.Contains(out, "s3cret") {
+			t.Errorf("the dry run shows a secret:\n%s", out)
+		}
+	}
+	config := func(memory, secret string) string {
+		return strings.Replace(whoami(name, imageV1, 80, "domains: ["+host+"]\nsecrets: {KEY: s3cret-"+secret+"}\n"), "32Mi", memory, 1)
+	}
+
+	dir := u.app(name, config("32Mi", "one"))
+	dryRun(dir, "Namespace "+name+" (new)", "Deployment "+name+" (new)", "Ingress "+name+" (new)", "+  - host: "+host)
+	if out, err := kubectl("get", "namespace", name); err == nil {
+		t.Fatalf("the dry run created the namespace: %s", out)
+	}
+	if out, err := u.shipyard(dir, time.Minute, "releases"); err != nil || strings.Contains(out, "pending") {
+		t.Errorf("the dry run is in the history: %s, %v", out, err)
+	}
+
+	u.mustDeploy(dir)
+	dryRun(dir, "Nothing would change")
+	u.app(name, config("48Mi", "two"))
+	dryRun(dir, "-            memory: 32Mi", "+            memory: 48Mi", "(hidden, new value)")
+	u.app(name, config("32Mi", "one"))
+	dryRun(dir, "Nothing would change")
+	u.app(name, whoami(name, imageV1, 80, "secrets: {KEY: s3cret-one}\n"))
+	dryRun(dir, "Ingress "+name+" (removed)")
+	check(t, expectServedBy(host, name))
+}
+
+func TestExitCodes(t *testing.T) {
+	t.Parallel()
+	u := newUser(t)
+	dir := u.app("codes", whoami("codes", imageV1, 80, ""))
+	code := func(args ...string) int {
+		t.Helper()
+		_, err := u.shipyard(dir, time.Minute, args...)
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) {
+			t.Fatalf("shipyard %v: %v", args, err)
+		}
+		return exit.ExitCode()
+	}
+	if got := code("deploy", "-f", "missing.yaml"); got != 2 {
+		t.Errorf("no configuration: exit code %d", got)
+	}
+	if got := code("deploy", "--image", "app:${TAG}"); got != 2 {
+		t.Errorf("image with a variable: exit code %d", got)
+	}
+	if got := code("deploy", "--registry", "unknown.test"); got != 1 {
+		t.Errorf("unknown registry: exit code %d", got)
+	}
+	offline := filepath.Join(u.home, "offline")
+	check(t, os.WriteFile(offline, []byte("apiVersion: v1\nkind: Config\nclusters: [{name: c, cluster: {server: \"https://127.0.0.1:1\"}}]\ncontexts: [{name: c, context: {cluster: c}}]\ncurrent-context: c\n"), 0o600))
+	for _, kubeconfig := range []string{offline, filepath.Join(u.home, "missing")} {
+		u.kubeconfig = kubeconfig
+		for _, command := range []string{"deploy", "status"} {
+			if got := code(command); got != 3 {
+				t.Errorf("%s without a cluster: exit code %d", command, got)
+			}
+		}
+	}
 }
 
 func TestBrokenVersionFailsTheDeploy(t *testing.T) {

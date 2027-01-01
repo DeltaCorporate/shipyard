@@ -2,6 +2,25 @@
 
 The release workflow publishes the section of the version as its release notes.
 
+## v0.1.2
+
+`shipyard deploy` works in a pipeline without any question.
+
+### Change in your scripts
+
+- `deploy` no longer shows the list of registries: it uses the credentials saved for the registry of the image. A script that typed a number has to use `--registry ghcr.io`, or `--registry none`. To use a registry that is not saved yet, run `shipyard registry add` first
+- An app that runs without credentials goes on without them, as long as its image stays in the same repository. A new app, or another repository, gets the ones of this machine
+- `KUBECONFIG` now wins when Shipyard runs inside a cluster, for example on a runner in Kubernetes. It used the cluster around it
+- A missing or invalid `paas.yaml` gives the exit code 2, and a cluster that does not answer gives 3. Everything gave 1, except `releases` and `db`, which gave 0 after an error
+
+### New
+
+- A GitHub Action: `uses: DeltaCorporate/shipyard@v0.1.2`
+- `deploy --dry-run` shows what would change in the cluster, with the values of the secrets hidden
+- `deploy --file` and `rollback --file` read another file than `paas.yaml`
+- `deploy --yes` uses the registry account of this machine when the app has another one
+- `registry add --password-stdin` keeps the token out of the list of processes
+
 ## v0.1.1
 
 Deploy each app once to get the redirect to HTTPS, and deploys that lose no request. Its pods restart once for it, a few at a time.

@@ -1,8 +1,10 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
-	"log"
+	"io"
+	"os"
 	"strconv"
 	"strings"
 
@@ -17,10 +19,13 @@ var registryCmd = &cobra.Command{
 	Run: func(cmd *cobra.Command, args []string) {
 		// Interactive mode when no subcommand is provided
 		if err := runRegistryInteractive(); err != nil {
-			log.Fatalf("Registry operation failed: %v", err)
+			fail("Registry operation failed", err)
 		}
 	},
 }
+
+// passwordStdin keeps the token out of the list of processes and of the shell history.
+var passwordStdin bool
 
 var registryAddCmd = &cobra.Command{
 	Use:   "add [registry-url] [username] [password/token]",
@@ -30,17 +35,35 @@ var registryAddCmd = &cobra.Command{
 Examples:
   shipyard registry add ghcr.io myuser ghp_token123
   shipyard registry add docker.io myuser mypassword
-  shipyard registry add --default docker.io myuser mypass`,
-	Args: cobra.ExactArgs(3),
+  shipyard registry add --default docker.io myuser mypass
+  echo "$TOKEN" | shipyard registry add ghcr.io myuser --password-stdin`,
+	Args: func(cmd *cobra.Command, args []string) error {
+		if passwordStdin {
+			return cobra.ExactArgs(2)(cmd, args)
+		}
+		return cobra.ExactArgs(3)(cmd, args)
+	},
 	Run: func(cmd *cobra.Command, args []string) {
 		registryURL := args[0]
 		username := args[1]
-		password := args[2]
+		var password string
+		if passwordStdin {
+			data, err := io.ReadAll(os.Stdin)
+			password = strings.TrimRight(string(data), "\r\n")
+			if err == nil && password == "" {
+				err = errors.New("no password on the standard input")
+			}
+			if err != nil {
+				fail("Failed to add registry", err)
+			}
+		} else {
+			password = args[2]
+		}
 
 		isDefault, _ := cmd.Flags().GetBool("default")
 
 		if err := runRegistryAdd(registryURL, username, password, isDefault); err != nil {
-			log.Fatalf("Failed to add registry: %v", err)
+			fail("Failed to add registry", err)
 		}
 	},
 }
@@ -51,7 +74,7 @@ var registryListCmd = &cobra.Command{
 	Long:  `Display all configured container registry credentials.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		if err := runRegistryList(); err != nil {
-			log.Fatalf("Failed to list registries: %v", err)
+			fail("Failed to list registries", err)
 		}
 	},
 }
@@ -65,7 +88,7 @@ var registryRemoveCmd = &cobra.Command{
 		registryURL := args[0]
 
 		if err := runRegistryRemove(registryURL); err != nil {
-			log.Fatalf("Failed to remove registry: %v", err)
+			fail("Failed to remove registry", err)
 		}
 	},
 }
@@ -79,13 +102,14 @@ var registryDefaultCmd = &cobra.Command{
 		registryURL := args[0]
 
 		if err := runRegistryDefault(registryURL); err != nil {
-			log.Fatalf("Failed to set default registry: %v", err)
+			fail("Failed to set default registry", err)
 		}
 	},
 }
 
 func init() {
 	// Add flags to registry add command
+	registryAddCmd.Flags().BoolVar(&passwordStdin, "password-stdin", false, "Read the password or token from the standard input")
 	registryAddCmd.Flags().Bool("default", false, "Set this registry as default")
 
 	// Add subcommands

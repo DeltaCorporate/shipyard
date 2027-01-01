@@ -20,7 +20,12 @@ type Generator struct {
 	imagePullSecrets []string           // Registry secrets for private images
 	deployedSecrets  []string           // Those of the running version
 	quiet            bool               // Keep them without asking
+	registries       []string           // Those that the user chose
+	confirm          func(question string) bool
+	preview          bool // Write to outputDir only: no domain is saved
 	deployedAccounts map[string]k8s.RegistryAccount
+	publicImage      string   // it runs without any registry secret
+	namespaceSecrets []string // those of the pods that name none
 	rollback         bool
 	restored         *LiveState       // of the version of the rollback, nil when it is not known
 	restoredHosts    []string         // the domains that the rollback publishes, nil when they do not change
@@ -70,8 +75,10 @@ func (g *Generator) Restore(live *LiveState) {
 // DoNotAsk keeps the registry secrets of the running version without any question.
 func (g *Generator) DoNotAsk() { g.quiet = true }
 
-// KeepRegistrySecrets reads the registry secrets of the running version. They stay when nobody
-// answers the question about registries, for example in a pipeline.
+// Preview writes the manifests to another directory, and saves nothing.
+func (g *Generator) Preview(dir string) { g.preview, g.outputDir = true, dir }
+
+// KeepRegistrySecrets reads the registry secrets of the running version.
 func (g *Generator) KeepRegistrySecrets(client *k8s.Client) error {
 	name, namespace := g.config.App.GetDNSName(), g.config.App.GetNamespace()
 	secrets, err := client.GetImagePullSecrets(name, namespace)
@@ -79,7 +86,13 @@ func (g *Generator) KeepRegistrySecrets(client *k8s.Client) error {
 		return err
 	}
 	g.deployedSecrets = secrets
-	g.deployedAccounts, err = client.RegistryAccounts(name, namespace, secrets)
+	if g.deployedAccounts, err = client.RegistryAccounts(name, namespace, secrets); err != nil || len(secrets) > 0 {
+		return err
+	}
+	if g.publicImage, err = client.PulledWithoutSecret(name, namespace); err != nil {
+		return err
+	}
+	g.namespaceSecrets, err = client.NamespacePullSecrets(namespace)
 	return err
 }
 

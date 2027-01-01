@@ -19,7 +19,7 @@ var releasesCmd = &cobra.Command{
 	Long:  `Display the history of deployments with versions, images, and status.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		if err := runReleases(); err != nil {
-			fmt.Printf("Error: %v\n", err)
+			fail("Failed to show releases", err)
 		}
 	},
 }
@@ -30,7 +30,7 @@ func init() {
 
 func runReleases() error {
 	// Parse current config to get app name
-	config, err := manifests.LoadConfig("paas.yaml")
+	config, err := loadConfig("paas.yaml")
 	if err != nil {
 		return fmt.Errorf("failed to load paas.yaml: %w", err)
 	}

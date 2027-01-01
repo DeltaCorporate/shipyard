@@ -3,7 +3,6 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"log"
 	"os"
 	"os/signal"
 	"syscall"
@@ -32,7 +31,7 @@ Examples:
 		}
 
 		if err := runCollect(appName); err != nil {
-			log.Fatalf("Collect command failed: %v", err)
+			fail("Collect command failed", err)
 		}
 	},
 }
@@ -60,7 +59,7 @@ Examples:
 		apps, _ := cmd.Flags().GetStringSlice("apps")
 
 		if err := runCollectDaemon(interval, apps); err != nil {
-			log.Fatalf("Collect daemon failed: %v", err)
+			fail("Collect daemon failed", err)
 		}
 	},
 }

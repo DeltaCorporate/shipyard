@@ -128,7 +128,7 @@ func withAlerts(run func(*database.DB) error) {
 		db.Close()
 	}
 	if err != nil {
-		log.Fatalf("Alerts command failed: %v", err)
+		fail("Alerts command failed", err)
 	}
 }
 

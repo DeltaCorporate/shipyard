@@ -94,7 +94,7 @@ domains:
 
 Cette commande va :
 1. Lire la configuration `paas.yaml`
-2. **Demander de sélectionner des registries Docker** (sélection obligatoire)
+2. Choisir les identifiants du registre d'après le nom de l'image
 3. Générer les manifests Kubernetes dans `manifests/`
 4. Créer automatiquement les namespaces si nécessaire
 5. Mettre à jour les secrets de registries que l'app utilise
@@ -211,27 +211,12 @@ manifests/
 
 ## Gestion des Registries Docker
 
-### Sélection Interactive Obligatoire
+### Choix automatique
 
-À chaque déploiement, Shipyard vous demande de sélectionner explicitement quels registries utiliser :
+`deploy` lit le registre dans le nom de l'image et utilise les identifiants enregistrés pour lui.
 
-```
-🐳 Select registry secrets for image: ghcr.io/myuser/my-api
-
-Available registries:
-  1. ghcr.io (myusername) (default)
-  2. docker.io (anotheruser)
-  3. Custom registry (enter manually)
-  0. None (skip registry secrets)
-
-Select registries (comma-separated, e.g., 1,2): 1
-```
-
-**Points importants :**
-- ⚠️ **Pas de sélection automatique** : vous devez explicitement taper un numéro
-- ✅ **Affichage des usernames** : voir facilement quel compte utiliser
-- 🔢 **Sélection multiple** : `1,2` pour utiliser plusieurs registries
-- 🚫 **Option "aucun"** : `0` pour les images publiques
+- **Autre registre :** `--registry ghcr.io`, ou `--registry none` pour n'en utiliser aucun
+- **Une seule question :** quand l'app utilise déjà un autre compte que celui de cette machine. Sans terminal, elle garde le sien ; `--yes` prend celui de la machine
 
 ### Isolation par Namespace
 
@@ -251,7 +236,7 @@ Chaque application est déployée dans son propre namespace :
 - ✅ **Logs en temps réel**
 - ✅ **Statut des applications**
 - ✅ **Isolation par namespaces** automatique
-- ✅ **Sélection interactive des registries** obligatoire
+- ✅ **Choix automatique du registre** d'après l'image
 
 ### Versioning & Déploiements
 - ✅ **Versioning des déploiements**

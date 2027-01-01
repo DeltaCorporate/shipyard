@@ -19,8 +19,9 @@ shipyard rollback [version|image-tag] [flags]
 ## Flags
 
 ```
-  -h, --help       help for rollback
-      --previous   Rollback to the last deployment that worked before the latest one, without questions
+  -f, --file string   Configuration file (default "paas.yaml")
+  -h, --help          help for rollback
+      --previous      Rollback to the last deployment that worked before the latest one, without questions
 ```
 
 ## What Comes Back
