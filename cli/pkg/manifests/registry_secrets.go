@@ -2,7 +2,6 @@ package manifests
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -14,57 +13,130 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// GenerateRegistrySecrets generates Kubernetes secrets for container registries with interactive or auto selection
+// NoRegistry, for UseRegistries, deploys without any registry secret.
+const NoRegistry = "none"
+
+// UseRegistries chooses the registries of the app, instead of the one that its image names.
+func (g *Generator) UseRegistries(registries []string) { g.registries = registries }
+
+// AskWith sets how to ask whether the app should change its account. Without it, the app keeps it.
+func (g *Generator) AskWith(confirm func(question string) bool) { g.confirm = confirm }
+
+// GenerateRegistrySecrets writes the secrets that open the image of the app, and returns their names.
 func (g *Generator) GenerateRegistrySecrets() ([]string, error) {
-	// Get registry manager
 	manager, err := registry.NewManager()
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize registry manager: %w", err)
 	}
 	defer manager.Close()
 
-	var selectedRegistries []*registry.Registry
-
-	if g.restored != nil {
+	switch {
+	case g.restored != nil:
 		return g.restoreRegistrySecrets(manager)
+	case g.quiet:
+		return g.keepRegistrySecrets(manager)
+	case len(g.registries) > 0:
+		return g.chosenRegistrySecrets(manager)
 	}
-	if g.quiet {
-		err = registry.ErrNoAnswer
-	} else {
-		selectedRegistries, err = manager.SelectRegistriesInteractive(g.config.App.Image)
+	return g.imageRegistrySecrets(manager)
+}
+
+func (g *Generator) keepRegistrySecrets(manager *registry.Manager) ([]string, error) {
+	if len(g.deployedSecrets) > 0 {
+		fmt.Printf("🔐 Keeping registry secrets: %s\n", strings.Join(g.deployedSecrets, ", "))
 	}
-	if errors.Is(err, registry.ErrNoAnswer) {
-		if len(g.deployedSecrets) > 0 {
-			fmt.Printf("🔐 Keeping registry secrets: %s\n", strings.Join(g.deployedSecrets, ", "))
-			if err := g.renewRegistrySecrets(manager); err != nil {
-				return nil, err
+	return g.deployedSecrets, g.renewRegistrySecrets(manager)
+}
+
+func (g *Generator) chosenRegistrySecrets(manager *registry.Manager) ([]string, error) {
+	names := []string{}
+	for i, url := range g.registries {
+		if url == NoRegistry {
+			if len(g.registries) > 1 {
+				return nil, fmt.Errorf("--registry %s goes alone", NoRegistry)
 			}
-		} else {
-			fmt.Println("✅ No registry secrets will be used")
+			fmt.Println("🔐 No registry secret")
+			return names, nil
 		}
-		return g.deployedSecrets, nil
+		credentials, err := manager.GetRegistry(url)
+		if err != nil {
+			return nil, err
+		}
+		name := g.registrySecretName(i)
+		names = append(names, name)
+		if err := g.useRegistry(manager, name, credentials); err != nil {
+			return nil, err
+		}
+	}
+	return names, nil
+}
+
+// imageRegistrySecrets looks for the credentials of the registry of the image. Secrets that the user
+// created stay, and so does an account that already opens the image: changing it takes an answer.
+func (g *Generator) imageRegistrySecrets(manager *registry.Manager) ([]string, error) {
+	image := g.config.App.Image
+	saved, err := manager.ForImage(image)
+	var others, current []string
+	for _, name := range g.deployedSecrets {
+		account := g.deployedAccounts[name]
+		if account.Registry == "" {
+			others = append(others, name)
+		} else if registry.Opens(account.Registry, image) {
+			current = append(current, name)
+		}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("failed to select registries interactively: %w", err)
-	}
-
-	if len(selectedRegistries) == 0 {
-		// No registries selected, return empty list
-		return []string{}, nil
-	}
-
-	var secretNames []string
-
-	// Generate secrets for each selected registry
-	for i, selectedRegistry := range selectedRegistries {
-		secretName, err := g.generateSingleRegistrySecret(selectedRegistry, i)
-		if err != nil {
-			return nil, fmt.Errorf("failed to generate secret for registry %s: %w", selectedRegistry.RegistryURL, err)
+		if len(current) == 0 {
+			return nil, err // the app could not pull its image
 		}
-		secretNames = append(secretNames, secretName)
+		fmt.Printf("⚠️  The app keeps its registry secrets: %v\n", err)
+		return g.deployedSecrets, nil
+	}
+	if saved == nil {
+		if len(g.deployedSecrets) == 0 && registry.Host(image) != "docker.io" {
+			fmt.Printf("ℹ️  No credentials for %s on this machine: fine if the image is public, otherwise run shipyard registry add %s\n",
+				registry.Host(image), registry.Host(image))
+		}
+		return g.keepRegistrySecrets(manager)
 	}
 
-	return secretNames, nil
+	if len(current) > 0 {
+		for _, name := range current {
+			if account := g.deployedAccounts[name]; account.Registry == saved.RegistryURL && account.Username == saved.Username {
+				return g.keepRegistrySecrets(manager)
+			}
+		}
+		account := g.deployedAccounts[current[0]]
+		question := fmt.Sprintf("🔐 The app uses the account %s of %s. This machine has %s of %s. Use it instead?",
+			account.Username, account.Registry, saved.Username, saved.RegistryURL)
+		if g.confirm == nil || !g.confirm(question) {
+			fmt.Printf("🔐 The app keeps the account %s of %s. To use %s: shipyard deploy --registry %s\n",
+				account.Username, account.Registry, saved.Username, saved.RegistryURL)
+			return g.deployedSecrets, nil
+		}
+	}
+
+	own := g.registrySecretName(0)
+	names := []string{own}
+	for _, name := range others {
+		if name != own { // its secret is gone, or cannot be read
+			names = append(names, name)
+		}
+	}
+	return names, g.useRegistry(manager, own, saved)
+}
+
+func (g *Generator) registrySecretName(index int) string {
+	name := g.config.App.GetDNSName() + "-registry-secret"
+	if index > 0 {
+		name += fmt.Sprintf("-%d", index+1)
+	}
+	return name
+}
+
+func (g *Generator) useRegistry(manager *registry.Manager, name string, credentials *registry.Registry) error {
+	fmt.Printf("🔐 Registry: %s, account %s\n", credentials.RegistryURL, credentials.Username)
+	return g.addRegistrySecret(manager, name, credentials)
 }
 
 // renewRegistrySecrets writes the kept secrets again with the credentials saved on this machine: a
@@ -92,8 +164,8 @@ func (g *Generator) renewRegistrySecret(manager *registry.Manager, name string) 
 			continue
 		}
 		if candidate.Username != account.Username {
-			fmt.Printf("ℹ️  Secret %s keeps the account %s of %s. This machine has %s: to use it, choose the registry when deploy asks\n",
-				name, account.Username, account.Registry, candidate.Username)
+			fmt.Printf("ℹ️  Secret %s keeps the account %s of %s. This machine has %s: to use it: shipyard deploy --registry %s\n",
+				name, account.Username, account.Registry, candidate.Username, candidate.RegistryURL)
 			return nil
 		}
 		if candidate.CreatedAt.Before(account.SavedAt) {
@@ -143,26 +215,6 @@ func (g *Generator) restoreRegistrySecrets(manager *registry.Manager) ([]string,
 	return names, nil
 }
 
-// generateSingleRegistrySecret generates a secret for a single registry
-func (g *Generator) generateSingleRegistrySecret(selectedRegistry *registry.Registry, index int) (string, error) {
-	// Get registry manager
-	manager, err := registry.NewManager()
-	if err != nil {
-		return "", fmt.Errorf("failed to initialize registry manager: %w", err)
-	}
-	defer manager.Close()
-
-	// Generate unique secret name
-	var secretName string
-	if index == 0 {
-		secretName = fmt.Sprintf("%s-registry-secret", g.config.App.GetDNSName())
-	} else {
-		secretName = fmt.Sprintf("%s-registry-secret-%d", g.config.App.GetDNSName(), index+1)
-	}
-
-	return secretName, g.addRegistrySecret(manager, secretName, selectedRegistry)
-}
-
 func (g *Generator) addRegistrySecret(manager *registry.Manager, name string, credentials *registry.Registry) error {
 	dockerConfig, err := manager.CreateDockerConfigSecret(credentials)
 	if err != nil {
@@ -172,12 +224,8 @@ func (g *Generator) addRegistrySecret(manager *registry.Manager, name string, cr
 	if err != nil {
 		return fmt.Errorf("failed to marshal docker config: %w", err)
 	}
-	savedAt := credentials.CreatedAt
-	if savedAt.IsZero() { // typed during this deploy
-		savedAt = time.Now()
-	}
 	meta := g.meta(name)
-	meta.Annotations = map[string]string{k8s.SavedAtAnnotation: savedAt.UTC().Format(time.RFC3339)}
+	meta.Annotations = map[string]string{k8s.SavedAtAnnotation: credentials.CreatedAt.UTC().Format(time.RFC3339)}
 	g.secrets = append(g.secrets, &corev1.Secret{
 		TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Secret"},
 		ObjectMeta: meta,

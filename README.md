@@ -328,7 +328,7 @@ cicd:
 ### How it works
 
 1. **First deployment**: Shipyard deploys with your specified image (`ghcr.io/user/my-api:v1.0.0`)
-2. **CI/CD updates**: Your pipeline updates the image in the cluster, without Shipyard
+2. **CI/CD updates**: Your pipeline deploys each new image with `shipyard deploy --image`
 3. **Next deployments**: `shipyard deploy` applies every other change in `paas.yaml` and keeps the image that is running
 
 To choose the image yourself, use `shipyard deploy --image ghcr.io/user/my-api:v1.2.0` or `shipyard rollback`.
@@ -336,13 +336,18 @@ To choose the image yourself, use `shipyard deploy --image ghcr.io/user/my-api:v
 ### CI/CD Pipeline Example
 
 ```yaml
-# GitHub Actions example
-- name: Deploy to Kubernetes
-  run: |
-    IMAGE_TAG="${{ needs.build-and-push.outputs.image-tag }}"
-    kubectl set image deployment/my-api my-api=${IMAGE_TAG} -n my-api
-    kubectl rollout status deployment/my-api -n my-api --timeout=300s
+# GitHub Actions
+- uses: DeltaCorporate/shipyard@v0.1.2
+  with:
+    image: ghcr.io/${{ github.repository }}:${{ github.sha }}
+    kubeconfig: ${{ secrets.KUBECONFIG }}
+    # Only for a private image
+    registry: ghcr.io
+    registry-username: ${{ secrets.REGISTRY_USERNAME }}
+    registry-password: ${{ secrets.REGISTRY_TOKEN }}
 ```
+
+It applies `paas.yaml` with this image, waits until the new version runs, and fails if it does not. See [deploy](docs/cli/deploy.md#integration-with-ci-cd) for the other options.
 
 ### Namespaces
 
@@ -357,7 +362,7 @@ Shipyard automatically manages namespaces:
 
 - ✅ **Separation of concerns**: Shipyard handles infrastructure, CI/CD handles updates
 - ✅ **No conflicts**: CI/CD doesn't interfere with Shipyard manifests
-- ✅ **Faster deployments**: Simple image updates via `kubectl set image`
+- ✅ **One step**: The image and the rest of `paas.yaml` go online together
 - ✅ **No accidental downgrade**: Changing a setting never brings an old image back
 - ✅ **Namespace isolation**: Each app in its own namespace by default
 

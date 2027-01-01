@@ -402,17 +402,17 @@ jobs:
     steps:
     - uses: actions/checkout@v4
     
-    - name: Install Shipyard
-      run: curl -fsSL https://github.com/DeltaCorporate/shipyard/releases/latest/download/install.sh | INSTALL_K3S=false bash
-    
-    - name: Configure registry
-      run: shipyard registry add ghcr.io ${{ github.actor }} ${{ secrets.GITHUB_TOKEN }}
-    
-    - name: Deploy
-      run: shipyard deploy
-      env:
-        KUBECONFIG: ${{ secrets.KUBECONFIG }}
+    - uses: DeltaCorporate/shipyard@v0.1.2
+      with:
+        image: ghcr.io/${{ github.repository }}:${{ github.sha }}
+        kubeconfig: ${{ secrets.KUBECONFIG }}
+        # Only for a private image
+        registry: ghcr.io
+        registry-username: ${{ secrets.REGISTRY_USERNAME }}
+        registry-password: ${{ secrets.REGISTRY_TOKEN }}
 ```
+
+Use a token that lasts, with the right to read packages only. The cluster keeps it, because it pulls the image again when a pod moves to another server: `GITHUB_TOKEN` stops working at the end of the job.
 
 ### GitLab CI
 
@@ -426,9 +426,9 @@ deploy:production:
   before_script:
     - curl -L https://github.com/DeltaCorporate/shipyard/releases/latest/download/shipyard-linux-amd64 -o shipyard
     - chmod +x shipyard
-    - ./shipyard registry add $CI_REGISTRY $CI_REGISTRY_USER $CI_REGISTRY_PASSWORD
+    - echo "$DEPLOY_TOKEN" | ./shipyard registry add $CI_REGISTRY $DEPLOY_USER --password-stdin
   script:
-    - ./shipyard deploy
+    - ./shipyard deploy --yes --image $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
   only:
     - main
 ```

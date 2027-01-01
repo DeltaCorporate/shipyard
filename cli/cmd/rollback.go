@@ -34,20 +34,24 @@ In a script, --previous chooses the last one that worked before the latest deplo
 				identifier = args[0]
 			}
 			if err := runRollback(identifier); err != nil {
-				log.Fatalf("Rollback failed: %v", err)
+				fail("Rollback failed", err)
 			}
 		} else {
 			// Interactive mode when no version specified
 			if err := runRollbackInteractive(); err != nil {
-				log.Fatalf("Rollback failed: %v", err)
+				fail("Rollback failed", err)
 			}
 		}
 	},
 }
 
-var rollbackPrevious bool
+var (
+	rollbackPrevious bool
+	rollbackFile     string
+)
 
 func init() {
+	rollbackCmd.Flags().StringVarP(&rollbackFile, "file", "f", "paas.yaml", "Configuration file")
 	rollbackCmd.Flags().BoolVar(&rollbackPrevious, "previous", false, "Rollback to the last deployment that worked before the latest one, without questions")
 }
 
@@ -56,7 +60,7 @@ func runRollback(targetIdentifier string) error {
 	fmt.Println("🔄 Starting rollback...")
 
 	// It gives the name, the namespace and the secrets of the app
-	config, err := loadValidConfig("paas.yaml")
+	config, err := loadValidConfig(rollbackFile)
 	if err != nil {
 		return err
 	}
@@ -202,7 +206,7 @@ func runRollbackInteractive() error {
 	fmt.Println("======================")
 
 	// Parse current config to get app name
-	config, err := manifests.LoadConfig("paas.yaml")
+	config, err := loadConfig(rollbackFile)
 	if err != nil {
 		return fmt.Errorf("failed to load paas.yaml: %w", err)
 	}

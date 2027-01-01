@@ -1,14 +1,16 @@
 package cmd
 
 import (
+	"bufio"
 	"fmt"
-	"log"
+	"os"
 	"strings"
 
 	"github.com/shipyard/cli/pkg/k8s"
 	"github.com/shipyard/cli/pkg/manifests"
 	versionpkg "github.com/shipyard/cli/pkg/version"
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 )
 
 var deployCmd = &cobra.Command{
@@ -21,20 +23,35 @@ This will create:
 - A service.yaml for internal load balancing
 - Update shared ingress files for domains
 
-You'll be prompted to select which registry secrets to use.
+The app gets the saved credentials of the registry that its image names. The only question is
+whether to change the account of an app that already has one: in a pipeline, use --yes or --registry.
 
 With cicd.enabled, your pipeline owns the image: deploy applies the rest of paas.yaml
-and keeps the image that is running. Use --image to choose one.`,
+and keeps the image that is running. Use --image to choose one.
+
+Exits with code 2 when the configuration is not valid, 3 when the cluster does not answer, and 1
+for any other error.`,
+	Args: cobra.NoArgs,
 	Run: func(cmd *cobra.Command, args []string) {
 		if err := runDeploy(); err != nil {
-			log.Fatalf("Deploy failed: %v", err)
+			fail("Deploy failed", err)
 		}
 	},
 }
 
-var deployImage string
+var (
+	deployImage      string
+	deployFile       string
+	deployRegistries []string
+	deployYes        bool
+	deployDryRun     bool
+)
 
 func init() {
+	deployCmd.Flags().StringVarP(&deployFile, "file", "f", "paas.yaml", "Configuration file")
+	deployCmd.Flags().StringSliceVar(&deployRegistries, "registry", nil, "Saved registry to use, instead of the one of the image. \"none\" for no credentials")
+	deployCmd.Flags().BoolVarP(&deployYes, "yes", "y", false, "Use the registry account of this machine, without asking")
+	deployCmd.Flags().BoolVar(&deployDryRun, "dry-run", false, "Show what would change in the cluster, without deploying")
 	deployCmd.Flags().StringVar(&deployImage, "image", "", "Image to deploy, instead of the one in paas.yaml")
 }
 
@@ -49,10 +66,10 @@ func selectImage(flag, configured, deployed string, cicd bool) (string, error) {
 		image = deployed
 	}
 	if image == "" {
-		return "", fmt.Errorf("no image to deploy: use --image, or set app.image in paas.yaml")
+		return "", configError{fmt.Errorf("no image to deploy: use --image, or set app.image in paas.yaml")}
 	}
 	if strings.Contains(image, "${") {
-		return "", fmt.Errorf("image %s contains a variable, and Shipyard does not replace variables: use --image to give the real one", image)
+		return "", configError{fmt.Errorf("image %s contains a variable, and Shipyard does not replace variables: use --image to give the real one", image)}
 	}
 	return image, nil
 }
@@ -99,7 +116,7 @@ func chooseImage(client *k8s.Client, config *manifests.Config) error {
 		return err
 	}
 	if image != config.App.Image {
-		fmt.Printf("🐳 Using image %s instead of %s from paas.yaml\n", image, config.App.Image)
+		fmt.Printf("🐳 Using image %s instead of %s from %s\n", image, config.App.Image, deployFile)
 		if image == deployed {
 			fmt.Println("   In CI/CD mode, the image running in the cluster stays. Use --image to choose another one.")
 		}
@@ -111,14 +128,69 @@ func chooseImage(client *k8s.Client, config *manifests.Config) error {
 	return nil
 }
 
+// useSavedAccount asks whether an app should change its registry account.
+func useSavedAccount(question string) bool {
+	if deployYes {
+		return true
+	}
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		return false
+	}
+	fmt.Print(question + " [y/N]: ")
+	answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	answer = strings.ToLower(strings.TrimSpace(answer))
+	return answer == "y" || answer == "yes"
+}
+
+// previewDeploy shows what a deploy would change.
+func previewDeploy(client *k8s.Client, config *manifests.Config) error {
+	dir, err := os.MkdirTemp("", "shipyard-preview")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+
+	generator := manifests.NewGenerator(config)
+	generator.Preview(dir)
+	generator.UseRegistries(deployRegistries)
+	generator.AskWith(useSavedAccount)
+	if err := generator.KeepRegistrySecrets(client); err != nil {
+		return err
+	}
+	if err := generator.GenerateAppManifests(); err != nil {
+		return err
+	}
+	if err := generator.UpdateIngress(); err != nil {
+		return err
+	}
+	secrets, err := generator.Secrets()
+	if err != nil {
+		return err
+	}
+	diff, err := client.Preview(dir, config.App.Name, config.App.GetDNSName(), config.App.GetNamespace(), secrets)
+	if err != nil {
+		return err
+	}
+	if diff == "" {
+		fmt.Println("✅ Nothing would change")
+		return nil
+	}
+	fmt.Printf("\n%s💡 Nothing was deployed. To apply these changes, run the same command without --dry-run\n", diff)
+	return nil
+}
+
 func runDeploy() error {
 	// Check for updates (non-blocking)
 	go versionpkg.NotifyIfUpdateAvailable(versionpkg.Current)
 
-	fmt.Println("🚀 Starting deployment...")
+	if deployDryRun {
+		fmt.Println("🔍 Comparing with the cluster...")
+	} else {
+		fmt.Println("🚀 Starting deployment...")
+	}
 
 	// 1. Parse paas.yaml configuration
-	config, err := loadValidConfig("paas.yaml")
+	config, err := loadValidConfig(deployFile)
 	if err != nil {
 		return err
 	}
@@ -126,6 +198,13 @@ func runDeploy() error {
 	client, err := k8s.NewClient()
 	if err != nil {
 		return fmt.Errorf("failed to create k8s client: %w", err)
+	}
+
+	if deployDryRun {
+		if err := chooseImage(client, config); err != nil {
+			return err
+		}
+		return previewDeploy(client, config)
 	}
 
 	versionManager := manifests.NewVersionManager(config.App.Name)
@@ -150,6 +229,8 @@ func runDeploy() error {
 
 	// 3. Generate manifests for the application with version tracking
 	generator := manifests.NewGeneratorWithVersion(config, deployVersion)
+	generator.UseRegistries(deployRegistries)
+	generator.AskWith(useSavedAccount)
 	if err := generator.KeepRegistrySecrets(client); err != nil {
 		versionManager.UpdateVersionError(deployVersion.Version, err.Error())
 		return err

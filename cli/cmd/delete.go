@@ -45,7 +45,7 @@ Examples:
 	Run: func(cmd *cobra.Command, args []string) {
 		if err := runDelete(args); err != nil {
 			fmt.Fprintf(os.Stderr, "❌ Deletion failed: %v\n", err)
-			os.Exit(1)
+			os.Exit(ExitCode(err))
 		}
 	},
 }
@@ -76,7 +76,7 @@ func runDelete(args []string) error {
 	if len(args) > 0 {
 		appName = args[0]
 	} else if !deleteAll {
-		paas, err := manifests.LoadConfig("paas.yaml")
+		paas, err := loadConfig("paas.yaml")
 		if err != nil {
 			return err
 		}

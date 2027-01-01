@@ -44,6 +44,7 @@ type Client struct {
 	namespace     string
 	expectedImage string
 	pullSecrets   []string
+	preview       *preview // not nil: only look at what an apply would change
 }
 
 // UsePullSecret tells the next apply that the app is going to use a registry secret.
@@ -93,12 +94,17 @@ func NewClientFor(clientset kubernetes.Interface, dynamicClient dynamic.Interfac
 	return &Client{clientset: clientset, dynamicClient: dynamicClient, namespace: metav1.NamespaceDefault}
 }
 
+// ConnectionError means that this machine does not know how to reach a cluster.
+type ConnectionError struct{ error }
+
+func (e *ConnectionError) Unwrap() error { return e.error }
+
 // NewClient creates a new Kubernetes client
 func NewClient() (*Client, error) {
 	// Try to load kubeconfig
 	config, err := loadKubeConfig()
 	if err != nil {
-		return nil, fmt.Errorf("failed to load kubeconfig: %w", err)
+		return nil, &ConnectionError{fmt.Errorf("failed to load kubeconfig: %w", err)}
 	}
 
 	// Create clientset
@@ -219,32 +225,9 @@ func (c *Client) applyManifest(filename string) error {
 }
 
 func (c *Client) applyYAML(data []byte) error {
-	var objects []*unstructured.Unstructured
-	var autoscaler *unstructured.Unstructured
-	documents := yaml.NewYAMLReader(bufio.NewReader(bytes.NewReader(data)))
-	for {
-		document, err := documents.Read()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return fmt.Errorf("failed to read YAML: %w", err)
-		}
-		content, err := yaml.ToJSON(document)
-		if err != nil {
-			return fmt.Errorf("failed to decode YAML: %w", err)
-		}
-		if string(content) == "null" {
-			continue // nothing, or only comments
-		}
-		object := &unstructured.Unstructured{}
-		if err := object.UnmarshalJSON(content); err != nil {
-			return fmt.Errorf("failed to decode YAML: %w", err)
-		}
-		if object.GetKind() == "HorizontalPodAutoscaler" {
-			autoscaler = object
-		}
-		objects = append(objects, object)
+	objects, autoscaler, err := decodeYAML(data)
+	if err != nil {
+		return err
 	}
 	for _, object := range objects {
 		if err := c.applyObject(object, autoscaler); err != nil {
@@ -259,6 +242,36 @@ func (c *Client) applyYAML(data []byte) error {
 	return nil
 }
 
+// decodeYAML reads the objects of a manifest. It also returns the autoscaler apart, or nil.
+func decodeYAML(data []byte) (objects []*unstructured.Unstructured, autoscaler *unstructured.Unstructured, err error) {
+	documents := yaml.NewYAMLReader(bufio.NewReader(bytes.NewReader(data)))
+	for {
+		document, err := documents.Read()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to read YAML: %w", err)
+		}
+		content, err := yaml.ToJSON(document)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to decode YAML: %w", err)
+		}
+		if string(content) == "null" {
+			continue // nothing, or only comments
+		}
+		object := &unstructured.Unstructured{}
+		if err := object.UnmarshalJSON(content); err != nil {
+			return nil, nil, fmt.Errorf("failed to decode YAML: %w", err)
+		}
+		if object.GetKind() == "HorizontalPodAutoscaler" {
+			autoscaler = object
+		}
+		objects = append(objects, object)
+	}
+	return objects, autoscaler, nil
+}
+
 // stopScaling removes the autoscaler of an earlier deploy: it would go on changing the number of
 // replicas. Without the label of Shipyard, someone else may have created it.
 func (c *Client) stopScaling(name string) error {
@@ -271,6 +284,9 @@ func (c *Client) stopScaling(name string) error {
 		fmt.Printf("⚠️  Autoscaler %s-hpa stays, because it has no Shipyard label. If you do not want it: kubectl delete hpa %s-hpa -n %s\n",
 			name, name, c.namespace)
 		return nil
+	}
+	if err == nil && c.preview != nil {
+		return c.preview.add(autoscaler, nil)
 	}
 	if err == nil {
 		err = c.deleteAutoscaler(name)
@@ -304,8 +320,14 @@ func (c *Client) applyObject(obj, autoscaler *unstructured.Unstructured) error {
 	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
 		existing, err := resourceClient.Get(context.TODO(), obj.GetName(), metav1.GetOptions{})
 		if k8serrors.IsNotFound(err) {
-			_, err = resourceClient.Create(context.TODO(), obj, metav1.CreateOptions{})
-			return err
+			created, err := resourceClient.Create(context.TODO(), obj, metav1.CreateOptions{DryRun: c.dryRun()})
+			if c.preview != nil && k8serrors.IsNotFound(err) {
+				created, err = obj, nil // the namespace is new too
+			}
+			if err != nil || c.preview == nil {
+				return err
+			}
+			return c.preview.add(nil, created)
 		}
 		if err != nil {
 			return err
@@ -332,8 +354,11 @@ func (c *Client) applyObject(obj, autoscaler *unstructured.Unstructured) error {
 			}
 		}
 		obj.SetResourceVersion(existing.GetResourceVersion())
-		_, err = resourceClient.Update(context.TODO(), obj, metav1.UpdateOptions{})
-		return err
+		updated, err := resourceClient.Update(context.TODO(), obj, metav1.UpdateOptions{DryRun: c.dryRun()})
+		if err != nil || c.preview == nil {
+			return err
+		}
+		return c.preview.add(existing, updated)
 	})
 }
 

@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 
+	"github.com/shipyard/cli/pkg/config"
 	"github.com/shipyard/cli/pkg/domains"
 	"github.com/shipyard/cli/pkg/k8s"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -19,6 +21,9 @@ func (g *Generator) UpdateIngress() error {
 	}
 	defer domainManager.Close()
 
+	if g.preview {
+		return g.previewIngress(domainManager)
+	}
 	if g.rollback {
 		return g.restoreIngress(domainManager)
 	}
@@ -45,6 +50,60 @@ func (g *Generator) UpdateIngress() error {
 	}
 	_, err = g.writeIngress(domainManager)
 	return err
+}
+
+// previewIngress writes the ingress that a deploy would publish, without saving its domains.
+func (g *Generator) previewIngress(domainManager *domains.Manager) error {
+	app := g.config.App.Name
+	var published []domains.Domain
+	removed := g.config.Domains != nil
+	if removed {
+		hosts := append([]string{}, g.config.Domains...)
+		sort.Strings(hosts) // as the saved ones
+		for i, host := range hosts {
+			if i > 0 && host == hosts[i-1] {
+				continue
+			}
+			domain, err := domainManager.Find(host)
+			if err != nil {
+				return err
+			}
+			if domain.AppName != "" && domain.AppName != app {
+				return fmt.Errorf("domain %s is already used by app %s", host, domain.AppName)
+			}
+			published = append(published, domain)
+		}
+	} else {
+		previous, saved, err := g.savedDomains(domainManager)
+		if err != nil {
+			return err
+		}
+		for _, domain := range saved {
+			if contains(previous, domain.Hostname) {
+				removed = true
+			} else {
+				published = append(published, domain)
+			}
+		}
+	}
+	written, err := g.writeDomains(published)
+	if err != nil || written {
+		return err
+	}
+	if !removed { // "shipyard domain remove" also leaves this to the next deploy
+		appsDir, err := config.GetAppsDir()
+		if err != nil {
+			return err
+		}
+		reason, err := os.ReadFile(filepath.Join(appsDir, app, k8s.RemovedIngressFile))
+		if os.IsNotExist(err) || err == nil && string(reason) == markOfRollback {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return g.markIngressRemoved("")
 }
 
 // restoreIngress writes the ingress of the version of a rollback. The saved domains only change
@@ -114,19 +173,24 @@ func (g *Generator) forgetInterruptedRollback() error {
 	return err
 }
 
-// removeOldDomains removes the domains that paas.yaml had before.
-func (g *Generator) removeOldDomains(domainManager *domains.Manager) (bool, error) {
+// savedDomains returns the domains that paas.yaml had before, and all those of the app.
+func (g *Generator) savedDomains(domainManager *domains.Manager) (previous []string, saved []domains.Domain, err error) {
 	versions := NewVersionManager(g.config.App.Name)
 	defer versions.Close()
 	current := ""
 	if g.version != nil {
 		current = g.version.Version
 	}
-	previous, err := versions.publishedDomains(current)
-	if err != nil || len(previous) == 0 {
-		return false, err
+	if previous, err = versions.publishedDomains(current); err != nil {
+		return nil, nil, err
 	}
-	saved, err := domainManager.GetDomainsForApp(g.config.App.Name)
+	saved, err = domainManager.GetDomainsForApp(g.config.App.Name)
+	return previous, saved, err
+}
+
+// removeOldDomains removes the domains that paas.yaml had before.
+func (g *Generator) removeOldDomains(domainManager *domains.Manager) (bool, error) {
+	previous, saved, err := g.savedDomains(domainManager)
 	if err != nil {
 		return false, err
 	}
@@ -192,7 +256,9 @@ func (g *Generator) writeDomains(appDomains []domains.Domain) (bool, error) {
 	if err := writeManifest(ingressFile, g.ingress(appDomains)); err != nil {
 		return false, err
 	}
-	fmt.Printf("🌐 Generated ingress: %s (%d domains)\n", ingressFile, len(appDomains))
+	if !g.preview {
+		fmt.Printf("🌐 Generated ingress: %s (%d domains)\n", ingressFile, len(appDomains))
+	}
 	err := os.Remove(filepath.Join(appDir, k8s.RemovedIngressFile))
 	if err != nil && !os.IsNotExist(err) {
 		return false, err

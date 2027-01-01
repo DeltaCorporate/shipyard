@@ -15,9 +15,39 @@ shipyard deploy [flags]
 ## Flags
 
 ```
-  -h, --help           help for deploy
-      --image string   Image to deploy, instead of the one in paas.yaml
+      --dry-run            Show what would change in the cluster, without deploying
+  -f, --file string        Configuration file (default "paas.yaml")
+  -h, --help               help for deploy
+      --image string       Image to deploy, instead of the one in paas.yaml
+      --registry strings   Saved registry to use, instead of the one of the image. "none" for no credentials
+  -y, --yes                Use the registry account of this machine, without asking
 ```
+
+## Registry
+
+Shipyard reads the registry in the name of the image, and uses the credentials that you saved for it with [`shipyard registry add`](/cli/registry). Credentials for `ghcr.io/team` only open the images of this team, and win over those of `ghcr.io`.
+
+There is one question: when the app already pulls its image with another account than the one of this machine. Without a terminal, the app keeps its account. `--yes` takes the one of this machine.
+
+## Dry Run
+
+`shipyard deploy --dry-run` asks the cluster what the deploy would change, and shows the differences. It deploys nothing and adds nothing to the history.
+
+```
+Deployment web-app
+@@ -41,7 +41,7 @@
+-        image: myapp:v1
++        image: myapp:v2
+```
+
+The values of `secrets` are hidden. Those of `env` are not. The redirect to HTTPS, and the cleanup of what older versions of Shipyard left, are not in the result. It needs the same rights on the cluster as a deploy.
+
+## Exit Codes
+
+- `0`: the new version runs
+- `1`: the deploy failed, for example because the new version does not start
+- `2`: the configuration is not valid
+- `3`: the cluster does not answer, or refuses the account
 
 ## CI/CD mode
 
@@ -278,17 +308,29 @@ jobs:
     steps:
     - uses: actions/checkout@v4
     
-    - name: Install Shipyard
-      run: curl -fsSL https://github.com/DeltaCorporate/shipyard/releases/latest/download/install.sh | INSTALL_K3S=false bash
-    
-    - name: Configure registry
-      run: shipyard registry add ghcr.io ${{ github.actor }} ${{ secrets.GITHUB_TOKEN }}
-    
-    - name: Deploy
-      run: shipyard deploy
-      env:
-        KUBECONFIG: ${{ secrets.KUBECONFIG }}
+    - uses: DeltaCorporate/shipyard@v0.1.2
+      with:
+        image: ghcr.io/${{ github.repository }}:${{ github.sha }}
+        kubeconfig: ${{ secrets.KUBECONFIG }}
+        # Only for a private image
+        registry: ghcr.io
+        registry-username: ${{ secrets.REGISTRY_USERNAME }}
+        registry-password: ${{ secrets.REGISTRY_TOKEN }}
 ```
+
+Use a token that lasts, with the right to read packages only. The cluster keeps it, because it pulls the image again when a pod moves to another server: `GITHUB_TOKEN` stops working at the end of the job.
+
+| Input | |
+|---|---|
+| `image` | Image to deploy, instead of the one in `paas.yaml` |
+| `file` | Configuration file, `paas.yaml` by default |
+| `working-directory` | Directory of this file |
+| `kubeconfig` | Content of the kubeconfig. Without it, the job must already have access to the cluster |
+| `registry`, `registry-username`, `registry-password` | Account that pulls a private image |
+| `dry-run` | `true` only shows what would change |
+| `version` | Version of Shipyard. By default, the one of the action |
+
+The history is on the machine that deploys, and GitHub deletes its machines after each job: `shipyard releases` and `shipyard rollback` do not find these versions elsewhere. To go back, run the workflow of an older commit again.
 
 ### GitLab CI
 
@@ -298,7 +340,7 @@ deploy:
   before_script:
     - curl -fL https://github.com/DeltaCorporate/shipyard/releases/latest/download/shipyard-linux-amd64 -o shipyard
     - chmod +x shipyard
-    - ./shipyard registry add $CI_REGISTRY $CI_REGISTRY_USER $CI_REGISTRY_PASSWORD
+    - echo "$DEPLOY_TOKEN" | ./shipyard registry add $CI_REGISTRY $DEPLOY_USER --password-stdin
   script:
-    - ./shipyard deploy
+    - ./shipyard deploy --yes --image $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
 ```

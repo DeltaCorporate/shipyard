@@ -7,7 +7,7 @@ shipyard validate            # paas.yaml in the current folder
 shipyard validate other.yaml
 ```
 
-It does not contact the cluster. It lists every problem and exits with code 1 when the file is not valid, so it fits in a pipeline before the deploy.
+It does not contact the cluster. It lists every problem and exits with code 2 when the file is not valid, so it fits in a pipeline before the deploy.
 
 ```
 paas.yaml is not valid:

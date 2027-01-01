@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"fmt"
-	"log"
 	"time"
 
 	"github.com/shipyard/cli/pkg/monitoring"
@@ -35,7 +34,7 @@ Examples:
 		history, _ := cmd.Flags().GetDuration("history")
 
 		if err := runHealth(appName, watch, history); err != nil {
-			log.Fatalf("Health command failed: %v", err)
+			fail("Health command failed", err)
 		}
 	},
 }

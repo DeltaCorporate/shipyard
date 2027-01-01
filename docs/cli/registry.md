@@ -38,9 +38,8 @@ shipyard registry add [registry-url] [username] [password/token] [flags]
 ### Flags
 
 ```
-      --default        Set this registry as default
-      --email string   Email for registry authentication  
-      --type string    Registry type (docker, github, gitlab, aws) (default "docker")
+      --default          Mark this registry as the default one in the list
+      --password-stdin Read the password or token from the standard input
   -h, --help           help for add
 ```
 
@@ -55,8 +54,8 @@ shipyard registry add ghcr.io myuser ghp_token123
 # Add Docker Hub credentials as default
 shipyard registry add --default docker.io myuser mypassword
 
-# Add private registry with email
-shipyard registry add my-registry.com:5000 user token --email user@example.com
+# Keep the token out of the shell history
+echo "$TOKEN" | shipyard registry add my-registry.com:5000 user --password-stdin
 
 # Add AWS ECR registry
 shipyard registry add 123456789.dkr.ecr.us-west-2.amazonaws.com user token --type aws
@@ -193,9 +192,9 @@ Check that you have write permissions to the Shipyard data directory.
 
 ## Integration with Deployment
 
-When you run `shipyard deploy`, the CLI asks which registries the app needs. It then writes one Kubernetes `imagePullSecret` for each of them, in the namespace of the app only.
+`shipyard deploy` reads the registry in the name of the image, and writes the credentials that you saved for it in a Kubernetes `imagePullSecret`, in the namespace of the app only. `--registry` chooses others, and `--registry none` uses none.
 
-When you press Enter, or when nobody can answer, for example in a pipeline, the app keeps the registries of its last deploy. Their secrets get the token saved on this machine, if it is for the same account and not older: after `shipyard registry add` with a new token, deploy each app that uses it.
+At each deploy, the secret gets the token saved on this machine, if it is for the same account and not older: after `shipyard registry add` with a new token, deploy each app that uses it. For another account, the deploy asks first. In a pipeline, `--yes` accepts.
 
 You can also create a registry secret yourself in the `default` namespace. Shipyard copies it to the namespace of an app when the app, or the default service account of its namespace, refers to it. It updates its copy at each deploy. The other secrets of `default` stay there.
 
@@ -204,13 +203,17 @@ You can also create a registry secret yourself in the `default` namespace. Shipy
 ### GitHub Actions Workflow
 
 ```yaml
-- name: Add registry credentials
-  run: |
-    shipyard registry add ghcr.io ${{ github.actor }} ${{ secrets.GITHUB_TOKEN }}
-    
-- name: Deploy
-  run: shipyard deploy
+- uses: DeltaCorporate/shipyard@v0.1.2
+  with:
+    image: ghcr.io/${{ github.repository }}:${{ github.sha }}
+    kubeconfig: ${{ secrets.KUBECONFIG }}
+    # Only for a private image
+    registry: ghcr.io
+    registry-username: ${{ secrets.REGISTRY_USERNAME }}
+    registry-password: ${{ secrets.REGISTRY_TOKEN }}
 ```
+
+Use a token that lasts, with the right to read packages only. The cluster keeps it, because it pulls the image again when a pod moves to another server: `GITHUB_TOKEN` stops working at the end of the job.
 
 ### Private Registry Setup
 

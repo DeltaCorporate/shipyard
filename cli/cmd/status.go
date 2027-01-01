@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"fmt"
-	"log"
 	"os"
 
 	"github.com/shipyard/cli/pkg/k8s"
@@ -16,7 +15,7 @@ var statusCmd = &cobra.Command{
 Set SHIPYARD_NAMESPACE to look at a single one.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		if err := runStatus(); err != nil {
-			log.Fatalf("Failed to show status: %v", err)
+			fail("Failed to show status", err)
 		}
 	},
 }

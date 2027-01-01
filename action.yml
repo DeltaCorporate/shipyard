@@ -1,0 +1,59 @@
+name: Shipyard deploy
+description: Deploy an app to Kubernetes from its paas.yaml
+inputs:
+  image:
+    description: Image to deploy, instead of the one in paas.yaml
+  file:
+    description: Configuration file
+    default: paas.yaml
+  working-directory:
+    description: Directory of the configuration file
+    default: .
+  kubeconfig:
+    description: Content of the kubeconfig. Without it, the job must already have access to the cluster
+  registry:
+    description: Registry of a private image, for example ghcr.io
+  registry-username:
+    description: Account for the registry
+  registry-password:
+    description: Password or token of this account. The cluster keeps it to pull the image again later
+  dry-run:
+    description: '"true" only shows what would change'
+    default: 'false'
+  version:
+    description: Version of Shipyard, such as v0.1.2, "latest", or "installed" for the one of the machine. By default, the version of this action
+runs:
+  using: composite
+  steps:
+    - name: Install Shipyard
+      if: inputs.version != 'installed'
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        ACTION_REF: ${{ github.action_ref }}
+      run: |
+        releases=https://github.com/DeltaCorporate/shipyard/releases
+        release='^v[0-9]+\.[0-9]+\.[0-9]+$'
+        if [[ -z "$VERSION" && "$ACTION_REF" =~ $release ]]; then VERSION="$ACTION_REF"; fi
+        if [[ "${VERSION:-latest}" == latest ]]; then
+          url="$releases/latest/download"
+        elif [[ "$VERSION" =~ $release ]]; then
+          url="$releases/download/$VERSION"
+        else
+          echo "::error::version: $VERSION is not a version such as v0.1.2"
+          exit 2
+        fi
+        SHIPYARD_RELEASE_URL="$url" INSTALL_K3S=false bash "$GITHUB_ACTION_PATH/scripts/install.sh"
+
+    - name: Deploy
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        IMAGE: ${{ inputs.image }}
+        CONFIG_FILE: ${{ inputs.file }}
+        KUBECONFIG_CONTENT: ${{ inputs.kubeconfig }}
+        REGISTRY: ${{ inputs.registry }}
+        REGISTRY_USERNAME: ${{ inputs.registry-username }}
+        REGISTRY_PASSWORD: ${{ inputs.registry-password }}
+        DRY_RUN: ${{ inputs.dry-run }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/action-deploy.sh"

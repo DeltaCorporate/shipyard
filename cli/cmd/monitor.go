@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"os/signal"
 	"strings"
@@ -46,7 +45,7 @@ Examples:
 		compact, _ := cmd.Flags().GetBool("compact")
 
 		if err := runMonitor(appName, interval, alertsOnly, compact); err != nil {
-			log.Fatalf("Monitor failed: %v", err)
+			fail("Monitor failed", err)
 		}
 	},
 }
