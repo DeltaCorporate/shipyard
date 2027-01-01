@@ -49,6 +49,8 @@ Expected output:
    Status: 1/1 pods running
 ```
 
+Your app stays online meanwhile. Shipyard starts the new pods first, and the old ones go on answering for 10 seconds after the new ones are ready, so that no request is lost. Then each old pod receives `SIGTERM` and has 30 seconds to finish its work. This needs Kubernetes 1.30 or later: on an older cluster, a deploy can lose the requests of about a second.
+
 ### 3. Verify Deployment
 
 ```bash

@@ -21,6 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	utilversion "k8s.io/apimachinery/pkg/util/version"
 	"k8s.io/apimachinery/pkg/util/yaml"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
@@ -30,6 +31,9 @@ import (
 	metricsv1beta1 "k8s.io/metrics/pkg/apis/metrics/v1beta1"
 	metricsclientset "k8s.io/metrics/pkg/client/clientset/versioned"
 )
+
+// stopDelayVersion is the first version of Kubernetes that can wait before it stops a container.
+var stopDelayVersion = utilversion.MajorMinor(1, 30)
 
 // Client wraps Kubernetes client functionality
 type Client struct {
@@ -289,6 +293,12 @@ func (c *Client) applyObject(obj, autoscaler *unstructured.Unstructured) error {
 		resourceClient = c.dynamicClient.Resource(gvr).Namespace(obj.GetNamespace())
 	}
 
+	if obj.GetKind() == "Deployment" {
+		if err := c.removeStopDelay(obj); err != nil {
+			return err
+		}
+	}
+
 	// The cluster can change the resource between our read and our write, for example during a
 	// rollout: read it again and retry then.
 	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
@@ -325,6 +335,43 @@ func (c *Client) applyObject(obj, autoscaler *unstructured.Unstructured) error {
 		_, err = resourceClient.Update(context.TODO(), obj, metav1.UpdateOptions{})
 		return err
 	})
+}
+
+// removeStopDelay removes the delay of deployment.yaml before pods stop, when the cluster is too
+// old to know it: it would refuse the deployment.
+func (c *Client) removeStopDelay(deployment *unstructured.Unstructured) error {
+	containers, found, err := unstructured.NestedSlice(deployment.Object, "spec", "template", "spec", "containers")
+	if err != nil || !found {
+		return err
+	}
+	removed := false
+	for _, item := range containers {
+		container, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if _, delayed, _ := unstructured.NestedMap(container, "lifecycle", "preStop", "sleep"); delayed {
+			delete(container, "lifecycle")
+			removed = true
+		}
+	}
+	if !removed {
+		return nil
+	}
+	server, err := c.clientset.Discovery().ServerVersion()
+	if err != nil {
+		return fmt.Errorf("failed to read the version of the cluster: %w", err)
+	}
+	version, err := utilversion.ParseGeneric(server.GitVersion)
+	if err != nil {
+		return fmt.Errorf("failed to read the version of the cluster: %w", err)
+	}
+	if version.AtLeast(stopDelayVersion) {
+		return nil
+	}
+	fmt.Printf("⚠️  Deploys can lose a few requests on Kubernetes %s: from %s on, the old pods answer until the new ones get the traffic\n",
+		server.GitVersion, stopDelayVersion)
+	return unstructured.SetNestedSlice(deployment.Object, containers, "spec", "template", "spec", "containers")
 }
 
 // keepReplicas keeps the number of replicas that the autoscaler chose, within its new limits: a
@@ -373,7 +420,8 @@ func loadKubeConfig() (*rest.Config, error) {
 
 // Monitoring and Metrics Methods
 
-// GetPods returns pods for a given app
+// GetPods returns pods for a given app, without those that stop: after a deploy, the old ones stay
+// for a moment.
 func (c *Client) GetPods(appName string) ([]corev1.Pod, error) {
 	pods, err := c.clientset.CoreV1().Pods(c.namespace).List(
 		context.TODO(), metav1.ListOptions{
@@ -382,7 +430,13 @@ func (c *Client) GetPods(appName string) ([]corev1.Pod, error) {
 	if err != nil {
 		return nil, err
 	}
-	return pods.Items, nil
+	var running []corev1.Pod
+	for _, pod := range pods.Items {
+		if pod.DeletionTimestamp == nil {
+			running = append(running, pod)
+		}
+	}
+	return running, nil
 }
 
 // GetPodMetrics returns metrics for pods of a given app

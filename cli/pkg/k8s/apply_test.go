@@ -4,10 +4,13 @@ import (
 	"context"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	apiversion "k8s.io/apimachinery/pkg/version"
+	fakediscovery "k8s.io/client-go/discovery/fake"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 )
 
@@ -109,5 +112,53 @@ func TestDeployWithoutRightsOnAutoscalers(t *testing.T) {
 		failOn("get", "horizontalpodautoscalers", "blog", k8serrors.NewForbidden(schema.GroupResource{}, "", nil)))
 	if err := c.applyYAML([]byte(scalableApp)); err != nil {
 		t.Error(err)
+	}
+}
+
+const delayedApp = `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: blog
+  namespace: blog
+spec:
+  template:
+    spec:
+      containers:
+      - name: blog
+        image: blog:1
+        lifecycle: {preStop: {sleep: {seconds: 10}}}
+`
+
+func TestStopDelayNeedsARecentCluster(t *testing.T) {
+	for version, want := range map[string]bool{
+		"v1.28.15+k3s1": false, "v1.29.1": false, "v1.30.0": true, "v1.33.5+k3s1": true, "v1.31.2-eks-7f9249a": true,
+	} {
+		c := deleteClient("blog")
+		c.clientset.Discovery().(*fakediscovery.FakeDiscovery).FakedServerVersion = &apiversion.Info{GitVersion: version}
+		if err := c.applyYAML([]byte(delayedApp)); err != nil {
+			t.Fatal(err)
+		}
+		got, err := c.dynamicClient.Resource(deploymentResource).Namespace("blog").Get(context.TODO(), "blog", metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		containers, _, _ := unstructured.NestedSlice(got.Object, "spec", "template", "spec", "containers")
+		container := containers[0].(map[string]interface{})
+		if _, found := container["lifecycle"]; found != want || container["image"] != "blog:1" {
+			t.Errorf("%s: got %v, want a delay: %v", version, container, want)
+		}
+	}
+}
+
+func TestGetPodsSkipsThoseThatStop(t *testing.T) {
+	labels := map[string]string{"app": "blog"}
+	now := metav1.Now()
+	c := deleteClient("blog",
+		&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "new", Namespace: "blog", Labels: labels}},
+		&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "old", Namespace: "blog", Labels: labels,
+			DeletionTimestamp: &now, Finalizers: []string{"test"}}})
+	pods, err := c.GetPods("blog")
+	if err != nil || len(pods) != 1 || pods[0].Name != "new" {
+		t.Errorf("got %v, %v", pods, err)
 	}
 }

@@ -42,6 +42,10 @@ spec:
         - secretRef:
             name: my-blog-secrets
         image: ghcr.io/me/blog:2
+        lifecycle:
+          preStop:
+            sleep:
+              seconds: 10
         livenessProbe:
           httpGet:
             path: /up
@@ -65,6 +69,7 @@ spec:
             memory: 256Mi
       imagePullSecrets:
       - name: my-blog-registry-secret
+      terminationGracePeriodSeconds: 40
 `
 
 const fullAutoscaler = `---

@@ -17,6 +17,11 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 )
 
+// stopDelay is how long, in seconds, a pod goes on answering once Kubernetes wants it to stop. The
+// ingress controller hears of it at the same moment, but needs a few seconds (2 for Traefik) to
+// stop sending it requests: without a delay, each deploy loses them.
+const stopDelay = 10
+
 // secretsChecksum changes with the secrets. It is short on purpose: many values share it, so it
 // does not help to guess them.
 func secretsChecksum(secrets map[string]string) string {
@@ -50,6 +55,9 @@ func (g *Generator) deployment() (*appsv1.Deployment, error) {
 		ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"app": name}},
 		Spec:       corev1.PodSpec{Containers: []corev1.Container{*container}},
 	}
+	// The app keeps the 30 seconds that Kubernetes gives by default, after the delay
+	gracePeriod := int64(stopDelay + corev1.DefaultTerminationGracePeriodSeconds)
+	pod.Spec.TerminationGracePeriodSeconds = &gracePeriod
 	// Pods only read secrets when they start: this restarts them after a change
 	if checksum := secretsChecksum(g.config.Secrets); checksum != "" {
 		pod.Annotations = map[string]string{"shipyard.secrets-checksum": checksum}
@@ -104,6 +112,8 @@ func (g *Generator) container() (*corev1.Container, error) {
 		Resources:      corev1.ResourceRequirements{Requests: resources, Limits: resources},
 		LivenessProbe:  probe(g.config.Health.Liveness, app.Port, 30, 10),
 		ReadinessProbe: probe(g.config.Health.Readiness, app.Port, 5, 5),
+		// Kubernetes waits by itself: the image may not have a "sleep" command
+		Lifecycle: &corev1.Lifecycle{PreStop: &corev1.LifecycleHandler{Sleep: &corev1.SleepAction{Seconds: stopDelay}}},
 	}
 	for key, value := range g.config.Env {
 		container.Env = append(container.Env, corev1.EnvVar{Name: key, Value: value})
